@@ -22,11 +22,12 @@ export const HOOK_COLORS = {
   mutedWord: '#8A8F98',
   pillBg: 'rgba(24, 24, 28, 0.86)',
   pillBorder: 'rgba(255, 255, 255, 0.16)',
-  // Mascot matte clay palette
-  penguinBody: '#545D6E',
-  penguinBelly: '#F7F1E8',
+  // Mascot bright low-poly teal palette (matches Blender MCP mascot.glb)
+  penguinBody: '#2FB8C6',
+  penguinBelly: '#FFF8EE',
   penguinAmber: '#F59E0B',
-  penguinEye: '#101218',
+  penguinEyeWhite: '#FFFFFF',
+  penguinEye: '#0D1018',
   // Particle / globe palette
   globeDark: '#23262D',
   metallicLight: '#D4DAE3',

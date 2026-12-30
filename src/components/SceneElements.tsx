@@ -309,50 +309,106 @@ function paintAnimeArtwork(
   ctx.restore();
 }
 
-function createWallCardTexture(meta: PlaceholderCardMeta, idx: number): THREE.CanvasTexture {
+function boxBlurCanvas(src: HTMLCanvasElement, radius = 3, passes = 3): HTMLCanvasElement {
+  const w = src.width;
+  const h = src.height;
+  const out = document.createElement('canvas');
+  out.width = w;
+  out.height = h;
+  const ctx = out.getContext('2d')!;
+  ctx.drawImage(src, 0, 0);
+
+  const img = ctx.getImageData(0, 0, w, h);
+  const d = img.data;
+  const tmp = new Uint8ClampedArray(d.length);
+  const dia = radius * 2 + 1;
+
+  for (let p = 0; p < passes; p++) {
+    // Horizontal pass
+    for (let y = 0; y < h; y++) {
+      let r = 0, g = 0, b = 0;
+      const row = y * w;
+      for (let k = -radius; k <= radius; k++) {
+        const cx = Math.max(0, Math.min(w - 1, k));
+        const idx = (row + cx) * 4;
+        r += d[idx]; g += d[idx + 1]; b += d[idx + 2];
+      }
+      for (let x = 0; x < w; x++) {
+        const oi = (row + x) * 4;
+        tmp[oi] = r / dia; tmp[oi + 1] = g / dia; tmp[oi + 2] = b / dia; tmp[oi + 3] = 255;
+        const leftX = Math.max(0, x - radius);
+        const rightX = Math.min(w - 1, x + radius + 1);
+        const li = (row + leftX) * 4;
+        const ri = (row + rightX) * 4;
+        r += d[ri] - d[li];
+        g += d[ri + 1] - d[li + 1];
+        b += d[ri + 2] - d[li + 2];
+      }
+    }
+    // Vertical pass
+    for (let x = 0; x < w; x++) {
+      let r = 0, g = 0, b = 0;
+      for (let k = -radius; k <= radius; k++) {
+        const cy = Math.max(0, Math.min(h - 1, k));
+        const idx = (cy * w + x) * 4;
+        r += tmp[idx]; g += tmp[idx + 1]; b += tmp[idx + 2];
+      }
+      for (let y = 0; y < h; y++) {
+        const oi = (y * w + x) * 4;
+        d[oi] = r / dia; d[oi + 1] = g / dia; d[oi + 2] = b / dia; d[oi + 3] = 255;
+        const topY = Math.max(0, y - radius);
+        const botY = Math.min(h - 1, y + radius + 1);
+        const ti = (topY * w + x) * 4;
+        const bi = (botY * w + x) * 4;
+        r += tmp[bi] - tmp[ti];
+        g += tmp[bi + 1] - tmp[ti + 1];
+        b += tmp[bi + 2] - tmp[ti + 2];
+      }
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return out;
+}
+
+function createBlurredWallCardTexture(meta: PlaceholderCardMeta, idx: number): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = 400;
-  c.height = 310;
+  c.width = 192;
+  c.height = 148;
   const ctx = c.getContext('2d')!;
 
-  drawRoundRect(ctx, 4, 4, c.width - 8, c.height - 8, 22);
-  ctx.fillStyle = '#181A22';
-  ctx.fill();
-  ctx.save();
-  drawRoundRect(ctx, 4, 4, c.width - 8, 212, 20);
-  ctx.clip();
-  paintAnimeArtwork(ctx, 4, 4, c.width - 8, 212, meta, idx);
-  ctx.restore();
+  ctx.fillStyle = '#14161D';
+  ctx.fillRect(0, 0, c.width, c.height);
+  paintAnimeArtwork(ctx, 4, 4, c.width - 8, 102, meta, idx);
 
-  // Timestamp badge
-  drawRoundRect(ctx, 326, 174, 62, 28, 8);
-  ctx.fillStyle = 'rgba(0,0,0,0.78)';
-  ctx.fill();
-  ctx.font = '700 16px Figtree, Inter, sans-serif';
-  ctx.fillStyle = '#FFFFFF';
-  ctx.textBaseline = 'middle';
-  ctx.textAlign = 'center';
-  ctx.fillText(meta.tag, 357, 189);
+  // Subtle title strip hints (NO white border outline!)
+  ctx.fillStyle = 'rgba(255,255,255,0.42)';
+  ctx.fillRect(10, 114, 112, 8);
+  ctx.fillStyle = 'rgba(255,255,255,0.20)';
+  ctx.fillRect(10, 128, 74, 6);
 
-  // Title + views row
-  ctx.textAlign = 'left';
-  ctx.font = '700 22px Figtree, Inter, sans-serif';
-  ctx.fillStyle = '#F8FAFC';
-  ctx.fillText(meta.title, 18, 244);
-  ctx.font = '500 17px Figtree, Inter, sans-serif';
-  ctx.fillStyle = 'rgba(255,255,255,0.52)';
-  ctx.fillText(`${meta.channel} · ${meta.views}`, 18, 276);
-
-  // Crisp subtle border
-  drawRoundRect(ctx, 4, 4, c.width - 8, c.height - 8, 22);
-  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
-  ctx.lineWidth = 3;
-  ctx.stroke();
-
-  const tex = new THREE.CanvasTexture(c);
+  const blurred = boxBlurCanvas(c, 3, 3);
+  const tex = new THREE.CanvasTexture(blurred);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   return tex;
+}
+
+function createSoftShadowPlaneTexture(w = 256, h = 200, r = 34): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, w, h);
+  for (let i = 0; i < 7; i++) {
+    const pad = 6 + i * 6;
+    drawRoundRect(ctx, pad, pad, w - pad * 2, h - pad * 2, r);
+    ctx.fillStyle = `rgba(0, 0, 0, ${(0.065 + i * 0.025).toFixed(3)})`;
+    ctx.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
 
 function createTileTexture(meta: PlaceholderCardMeta, idx: number): THREE.CanvasTexture {
@@ -360,15 +416,19 @@ function createTileTexture(meta: PlaceholderCardMeta, idx: number): THREE.Canvas
   c.width = 256;
   c.height = 176;
   const ctx = c.getContext('2d')!;
-  drawRoundRect(ctx, 2, 2, 252, 172, 16);
+  ctx.clearRect(0, 0, 256, 176);
+  drawRoundRect(ctx, 2, 2, 252, 172, 18);
   ctx.save();
   ctx.clip();
   paintAnimeArtwork(ctx, 2, 2, 252, 172, meta, idx);
   ctx.restore();
-  drawRoundRect(ctx, 2, 2, 252, 172, 16);
-  ctx.strokeStyle = 'rgba(255,255,255,0.34)';
-  ctx.lineWidth = 4;
-  ctx.stroke();
+  // Soft inner shading only — NO white outline stroke.
+  const bot = ctx.createLinearGradient(0, 128, 0, 176);
+  bot.addColorStop(0, 'rgba(0,0,0,0)');
+  bot.addColorStop(1, 'rgba(0,0,0,0.28)');
+  ctx.fillStyle = bot;
+  drawRoundRect(ctx, 2, 2, 252, 172, 18);
+  ctx.fill();
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -430,7 +490,8 @@ interface StillsWallProps {
 }
 
 /**
- * Beat 1: Dense curved concave wall of 28 varied anime cards with outer-edge depth dimming.
+ * Beat 1: Dense curved wall of 28 pre-blurred anime cards darkened to ~35% brightness,
+ * drifting diagonally with soft edges and ZERO white outlines.
  */
 export const StillsWall: React.FC<StillsWallProps> = ({frame, opacity, visible}) => {
   const textures = useMemo(() => {
@@ -442,7 +503,7 @@ export const StillsWall: React.FC<StillsWallProps> = ({frame, opacity, visible})
         t.colorSpace = THREE.SRGBColorSpace;
         return t;
       }
-      return createWallCardTexture(PLACEHOLDER_CARDS[i % PLACEHOLDER_CARDS.length], i);
+      return createBlurredWallCardTexture(PLACEHOLDER_CARDS[i % PLACEHOLDER_CARDS.length], i);
     });
   }, []);
 
@@ -452,36 +513,33 @@ export const StillsWall: React.FC<StillsWallProps> = ({frame, opacity, visible})
 
   const cols = 4;
   const rows = 7;
-  const spacingX = 1.48;
-  const spacingY = 1.18;
-  const driftY = (frame / 90) * 0.65;
-  const driftZ = (frame / 90) * 0.45;
+  const spacingX = 1.54;
+  const spacingY = 1.24;
+  // Diagonal background drift across Beat 1!
+  const driftX = (frame / 84) * 0.55 - 0.25;
+  const driftY = (frame / 84) * 0.68 - 0.30;
+  const driftZ = (frame / 84) * 0.35;
 
   return (
-    <group position={[0, -0.3 + driftY, -4.6 + driftZ]} rotation={[-0.08, 0, 0]}>
+    <group position={[driftX, -0.15 + driftY, -4.8 + driftZ]} rotation={[-0.08, 0.04, 0.05]}>
       {Array.from({length: TOTAL_WALL_CARDS}, (_, i) => {
         const col = i % cols;
         const row = Math.floor(i / cols);
-        const nx = (col - (cols - 1) / 2) / ((cols - 1) / 2); // -1..1
-        const ny = ((rows - 1) / 2 - row) / ((rows - 1) / 2); // -1..1
+        const nx = (col - (cols - 1) / 2) / ((cols - 1) / 2);
+        const ny = ((rows - 1) / 2 - row) / ((rows - 1) / 2);
         const x = (col - (cols - 1) / 2) * spacingX;
         const y = ((rows - 1) / 2 - row) * spacingY;
-        // Concave cylindrical curve wrapping subtly toward camera on edges.
-        const curveZ = (nx * nx) * 0.72 + (ny * ny) * 0.25;
-        const rotY = -nx * 0.22;
-        const rotX = ny * 0.06;
-        // Outer-edge vignette dimming so center hero elements pop cleanly.
-        const dist = Math.hypot(nx * 0.78, ny * 0.75);
-        const dim = Math.max(0.24, 0.92 - dist * 0.62) * opacity;
+        const curveZ = (nx * nx) * 0.65 + (ny * ny) * 0.20;
+        const rotY = -nx * 0.18;
+        const rotX = ny * 0.05;
+        // Darkened to ~35% brightness (slightly softer toward edges for vignette depth).
+        const dist = Math.hypot(nx * 0.72, ny * 0.70);
+        const dim = Math.max(0.20, 0.38 - dist * 0.14) * opacity;
 
         return (
           <group key={i} position={[x, y, curveZ]} rotation={[rotX, rotY, 0]}>
             <mesh>
-              <boxGeometry args={[1.32, 1.02, 0.04]} />
-              <meshStandardMaterial color="#14161D" roughness={0.7} metalness={0.1} />
-            </mesh>
-            <mesh position={[0, 0, 0.028]}>
-              <planeGeometry args={[1.28, 0.98]} />
+              <planeGeometry args={[1.38, 1.06]} />
               <meshStandardMaterial
                 color="#000000"
                 emissive="#FFFFFF"
@@ -489,8 +547,6 @@ export const StillsWall: React.FC<StillsWallProps> = ({frame, opacity, visible})
                 emissiveIntensity={dim}
                 roughness={1}
                 metalness={0}
-                transparent
-                opacity={opacity}
                 side={THREE.FrontSide}
               />
             </mesh>
@@ -520,11 +576,13 @@ interface AnimeStudioCardProps {
   visible: boolean;
   /** Array of 6 booleans indicating which slots have been snapped full. */
   filledSlots: boolean[];
+  /** Per-slot bounce scale multiplier when a tile snaps in. */
+  slotBounces?: number[];
 }
 
 /**
- * Beat 1: Dark `Anime Studio` feed/channel card rising above the bar with 6 empty dark slots
- * that visually fill up as the hero penguin tosses tiles 1–5 and carries tile 6 overhead!
+ * Beat 1: Dark `Anime Studio` feed/channel card rising above the bar with 6 empty dark slots,
+ * soft rounded edges + drop shadow (NO white border outline), and per-slot arrival bounces.
  */
 export const AnimeStudioCard: React.FC<AnimeStudioCardProps> = ({
   position,
@@ -532,27 +590,35 @@ export const AnimeStudioCard: React.FC<AnimeStudioCardProps> = ({
   scale = 1,
   visible,
   filledSlots,
+  slotBounces = [1, 1, 1, 1, 1, 1],
 }) => {
   const tileTextures = useMemo(
-    () => Array.from({length: 6}, (_, i) => createTileTexture(PLACEHOLDER_CARDS[i], i)),
+    () =>
+      [0, 1, 2, 3, 4, 8].map((cardIdx, i) => createTileTexture(PLACEHOLDER_CARDS[cardIdx], i)),
     [],
   );
+  const shadowTex = useMemo(() => createSoftShadowPlaneTexture(256, 200, 34), []);
 
   const {canvas, tex} = useMemo(() => {
     const c = document.createElement('canvas');
     c.width = 880;
     c.height = 650;
     const ctx = c.getContext('2d')!;
-    // Sleek dark channel card backing
-    drawRoundRect(ctx, 6, 6, c.width - 12, c.height - 12, 34);
+    // Sleek dark channel card backing (NO white outline stroke!).
+    drawRoundRect(ctx, 2, 2, c.width - 4, c.height - 4, 34);
     const bg = ctx.createLinearGradient(0, 0, 0, c.height);
-    bg.addColorStop(0, '#22242C');
-    bg.addColorStop(1, '#14151A');
+    bg.addColorStop(0, '#232631');
+    bg.addColorStop(1, '#14161D');
     ctx.fillStyle = bg;
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-    ctx.lineWidth = 3;
-    ctx.stroke();
+
+    // Subtle soft top sheen
+    const sheen = ctx.createLinearGradient(120, 0, c.width - 120, 0);
+    sheen.addColorStop(0, 'rgba(255,255,255,0)');
+    sheen.addColorStop(0.5, 'rgba(255,255,255,0.08)');
+    sheen.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(100, 4, c.width - 200, 3);
 
     // Mini banner strip at top
     ctx.save();
@@ -617,8 +683,8 @@ export const AnimeStudioCard: React.FC<AnimeStudioCardProps> = ({
         drawRoundRect(ctx, sx, sy, slotW, slotH, 16);
         ctx.fillStyle = '#0D0E13';
         ctx.fill();
-        ctx.strokeStyle = 'rgba(255,255,255,0.10)';
-        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+        ctx.lineWidth = 2;
         ctx.stroke();
       }
     }
@@ -632,20 +698,34 @@ export const AnimeStudioCard: React.FC<AnimeStudioCardProps> = ({
   useEffect(() => {
     return () => {
       tex.dispose();
+      shadowTex.dispose();
       tileTextures.forEach((t) => t.dispose());
     };
-  }, [tex, tileTextures, canvas]);
+  }, [tex, shadowTex, tileTextures, canvas]);
 
   if (!visible) return null;
 
   return (
     <group position={position} rotation={rotation} scale={[scale, scale, scale]}>
-      {/* Solid backing slab */}
+      {/* Soft drop shadow behind card */}
+      <mesh position={[0, -0.10, -0.14]} renderOrder={1}>
+        <planeGeometry args={[STUDIO_CARD_W + 0.56, STUDIO_CARD_H + 0.48]} />
+        <meshStandardMaterial
+          color="#000000"
+          map={shadowTex}
+          transparent
+          opacity={0.76}
+          roughness={1}
+          metalness={0}
+          depthWrite={false}
+        />
+      </mesh>
+      {/* Solid dark backing slab */}
       <mesh>
         <boxGeometry args={[STUDIO_CARD_W, STUDIO_CARD_H, 0.08]} />
-        <meshStandardMaterial color="#161820" roughness={0.55} metalness={0.22} />
+        <meshStandardMaterial color="#15171E" roughness={0.58} metalness={0.18} />
       </mesh>
-      {/* Front face clearly offset (+0.056) to avoid any Z-fighting */}
+      {/* Front face clearly offset (+0.056) with alphaTest to avoid transparent sorting artifacts */}
       <mesh position={[0, 0, 0.056]}>
         <planeGeometry args={[STUDIO_CARD_W - 0.02, STUDIO_CARD_H - 0.02]} />
         <meshStandardMaterial
@@ -656,15 +736,17 @@ export const AnimeStudioCard: React.FC<AnimeStudioCardProps> = ({
           roughness={1}
           metalness={0}
           transparent
+          alphaTest={0.05}
           side={THREE.FrontSide}
         />
       </mesh>
-      {/* Filled thumbnail tiles snapped into each slot */}
+      {/* Filled thumbnail tiles snapped into each slot with per-slot arrival bounce! */}
       {filledSlots.map((filled, idx) => {
         if (!filled) return null;
         const sp = getStudioSlotLocalPos(idx);
+        const bs = slotBounces[idx] ?? 1;
         return (
-          <mesh key={idx} position={[sp[0], sp[1], sp[2]]}>
+          <mesh key={idx} position={[sp[0], sp[1], sp[2] + 0.012]} scale={[bs, bs, 1]}>
             <planeGeometry args={[0.72, 0.45]} />
             <meshStandardMaterial
               color="#000000"
@@ -673,6 +755,8 @@ export const AnimeStudioCard: React.FC<AnimeStudioCardProps> = ({
               emissiveIntensity={1.0}
               roughness={1}
               metalness={0}
+              transparent
+              alphaTest={0.05}
               side={THREE.FrontSide}
             />
           </mesh>
@@ -695,7 +779,8 @@ export interface FlyingTileState {
  */
 export const FlyingTiles: React.FC<{tiles: FlyingTileState[]}> = ({tiles}) => {
   const textures = useMemo(
-    () => Array.from({length: 6}, (_, i) => createTileTexture(PLACEHOLDER_CARDS[i], i)),
+    () =>
+      [0, 1, 2, 3, 4, 8].map((cardIdx, i) => createTileTexture(PLACEHOLDER_CARDS[cardIdx], i)),
     [],
   );
   useEffect(() => () => textures.forEach((t) => t.dispose()), [textures]);
@@ -712,28 +797,28 @@ export const FlyingTiles: React.FC<{tiles: FlyingTileState[]}> = ({tiles}) => {
             scale={[t.scale, t.scale, t.scale]}
           >
             <mesh>
-              <boxGeometry args={[0.74, 0.47, 0.032]} />
+              <boxGeometry args={[0.74, 0.47, 0.04]} />
               <meshStandardMaterial
-                color="#1E2028"
-                emissive={HOOK_COLORS.amber}
-                emissiveIntensity={0.22}
-                roughness={0.45}
-                metalness={0.25}
+                color="#181A22"
+                roughness={0.48}
+                metalness={0.22}
               />
             </mesh>
-            <mesh position={[0, 0, 0.025]}>
+            <mesh position={[0, 0, 0.026]}>
               <planeGeometry args={[0.72, 0.45]} />
               <meshStandardMaterial
                 color="#000000"
                 emissive="#FFFFFF"
                 emissiveMap={textures[t.idx]}
-                emissiveIntensity={1.08}
+                emissiveIntensity={1.05}
                 roughness={1}
                 metalness={0}
+                transparent
+                alphaTest={0.05}
                 side={THREE.FrontSide}
               />
             </mesh>
-            <mesh position={[0, 0, -0.025]} rotation={[0, Math.PI, 0]}>
+            <mesh position={[0, 0, -0.026]} rotation={[0, Math.PI, 0]}>
               <planeGeometry args={[0.72, 0.45]} />
               <meshStandardMaterial
                 color="#20232D"

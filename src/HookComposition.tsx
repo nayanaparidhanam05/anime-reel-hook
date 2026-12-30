@@ -5,6 +5,7 @@ import {ThreeCanvas} from '@remotion/three';
 import {useThree} from '@react-three/fiber';
 import {loadFont} from '@remotion/google-fonts/Figtree';
 import {HOOK_BEATS, HOOK_COLORS, HOOK_HANDLE, HOOK_SAFE_ZONE, STAGE_3D} from './hookTheme';
+import {Beat1StageContent, computeBeat1Camera} from './components/Beat1Stage';
 import {Caption, TopVignette} from './components/Caption';
 import {ExpressionState, FlipperPoseName, MascotPose, MascotTrio} from './components/Mascot';
 import {PromptBox} from './components/PromptBox';
@@ -153,20 +154,20 @@ const HookScene3D: React.FC = () => {
           ? 3
           : 4;
 
-  // --- Camera Rig (smooth pushes, subtle tilt, Beat 4b close-up push-in) ---
-  const b1Push = easeInOutCubic(clamp01(frame / 84));
+  // --- Camera Rig (Beat 1 uses shared computeBeat1Camera; Beats 2–4 untouched) ---
+  const b1Cam = computeBeat1Camera(frame);
   const b2Push = easeInOutCubic(clamp01((frame - 84) / 62));
   const b3EnterCam = easeInOutCubic(clamp01((frame - 150) / 14));
   const b4EnterCam = easeOutCubic(clamp01((frame - 216) / 16));
   const b4Closeup = easeInOutCubic(clamp01((frame - 256) / 16));
 
-  let camX = lerp(-0.14, 0.0, b1Push);
-  let camY = lerp(0.14, -0.02, b1Push);
-  let camZ = lerp(STAGE_3D.baseCamZ + 0.35, STAGE_3D.baseCamZ - 0.10, b1Push);
-  let lookX = 0;
-  let lookY = lerp(-0.14, -0.10, b1Push);
-  let rollZ = lerp(-0.022, 0.0, b1Push);
-  const fov: number = STAGE_3D.cameraFov;
+  let camX = b1Cam.pos[0];
+  let camY = b1Cam.pos[1];
+  let camZ = b1Cam.pos[2];
+  let lookX = b1Cam.lookAt[0];
+  let lookY = b1Cam.lookAt[1];
+  let rollZ = b1Cam.rollZ;
+  const fov: number = b1Cam.fov;
 
   if (frame >= 84) {
     // Keep camera framed cleanly so spline peak + hero head stay BELOW y=460px!
@@ -781,63 +782,56 @@ const HookScene3D: React.FC = () => {
       {/* Cool top-right rim light (intensity: 1.4) */}
       <directionalLight position={[4.8, 5.8, -2.5]} intensity={1.4} color="#BFD9FF" />
 
-      {/* Subtle studio matte gradient dome */}
-      <StudioBackdrop beatIndex={beatIndex} frame={frame} />
+      {/* Beat 1 reuses shared Beat1StageContent verbatim (frames 0–84) */}
+      {frame < HOOK_BEATS.beat2Start ? (
+        <Beat1StageContent frame={frame} fps={fps} allowExit />
+      ) : (
+        <>
+          {/* Subtle studio matte gradient dome */}
+          <StudioBackdrop beatIndex={beatIndex} frame={frame} />
 
-      {/* Beat 1: Dense curved wall of 28 varied anime cards */}
-      <StillsWall frame={frame} opacity={wallOpacity} visible={wallVisible} />
+          {/* Beat 2: Tilted glass Insights card + sleek blue spline + area fill */}
+          <InsightsCard
+            progress={insightsProgress}
+            position={[0, insightsY, 0]}
+            rotation={[insightsTiltX, insightsTiltY, insightsTiltZ]}
+            visible={insightsVisible}
+            curvePoints={insightsCurve}
+          />
 
-      {/* Beat 1: Rising Anime Studio grid card with 6 empty -> filled slots */}
-      <AnimeStudioCard
-        position={studioPos}
-        rotation={[0.02, 0, 0]}
-        visible={studioVisible}
-        filledSlots={filledSlots}
-      />
+          {/* Beat 3: Dim locked background tiles + 3 slamming tutorial cards + flipped hero lock card */}
+          <Beat3Cards
+            frame={frame}
+            visible={b3Visible}
+            scale={b4UiScale}
+            card3PushTiltZ={card3PushTiltZ}
+            card3DipY={card3DipY}
+          />
 
-      {/* Beat 1: Glowing tossed (0..4) & carried overhead (5) tiles */}
-      {frame < 84 && <FlyingTiles tiles={flyingTiles} />}
+          {/* Single anchored bottom bar (y <= 1525), morphs cleanly at 5.05s */}
+          <PromptBox
+            morphT={barMorphT}
+            promptText={promptText}
+            searchText={searchText}
+            caretOn={caretOn}
+            position={[0, promptY, 0]}
+            rotation={[promptRotX, 0, barTiltRecoilZ]}
+            scale={isBeat3Bar ? b4UiScale : 1}
+            visible={promptVisible}
+            sendPulse={sendPulse}
+          />
 
-      {/* Beat 2: Tilted glass Insights card + sleek blue spline + area fill */}
-      <InsightsCard
-        progress={insightsProgress}
-        position={[0, insightsY, 0]}
-        rotation={[insightsTiltX, insightsTiltY, insightsTiltZ]}
-        visible={insightsVisible}
-        curvePoints={insightsCurve}
-      />
+          {/* Matte Teal Penguin Trio (1 hero + 2 buddy clones) */}
+          <MascotTrio
+            hero={heroPose}
+            leftBuddy={leftBuddyPose}
+            rightBuddy={rightBuddyPose}
+          />
 
-      {/* Beat 3: Dim locked background tiles + 3 slamming tutorial cards + flipped hero lock card */}
-      <Beat3Cards
-        frame={frame}
-        visible={b3Visible}
-        scale={b4UiScale}
-        card3PushTiltZ={card3PushTiltZ}
-        card3DipY={card3DipY}
-      />
-
-      {/* Single anchored bottom bar (y <= 1525), morphs cleanly at 5.05s */}
-      <PromptBox
-        morphT={barMorphT}
-        promptText={promptText}
-        searchText={searchText}
-        caretOn={caretOn}
-        position={[0, promptY, 0]}
-        rotation={[promptRotX, 0, barTiltRecoilZ]}
-        scale={isBeat3Bar ? b4UiScale : 1}
-        visible={promptVisible}
-        sendPulse={sendPulse}
-      />
-
-      {/* Matte Slate-Clay Penguin Trio (1 hero + 2 buddy clones) */}
-      <MascotTrio
-        hero={heroPose}
-        leftBuddy={leftBuddyPose}
-        rightBuddy={rightBuddyPose}
-      />
-
-      {/* Beat 2 shards + foot sparks, Beat 4a 1,100 micro-shard burst, Beat 4b dotted globe & 6-tile carousel */}
-      <Particles frame={frame} rocketFeetWorldPos={rocketFeetPos} />
+          {/* Beat 2 shards + foot sparks, Beat 4a 1,100 micro-shard burst, Beat 4b dotted globe & 6-tile carousel */}
+          <Particles frame={frame} rocketFeetWorldPos={rocketFeetPos} />
+        </>
+      )}
     </>
   );
 };
