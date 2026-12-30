@@ -2,11 +2,21 @@ name: Render Hook (3D)
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Render mode'
+        required: true
+        default: 'stills'
+        type: choice
+        options:
+          - stills
+          - preview
+          - final
 
 jobs:
   render-hook:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
 
     steps:
       - name: Checkout repository
@@ -30,7 +40,26 @@ jobs:
       - name: Create output directories
         run: mkdir -p out/stills
 
-      - name: Render Hook MP4 (swangle, concurrency=2)
+      - name: Render 5 review PNG stills (frames 48, 138, 202, 220, 282)
+        run: |
+          npx remotion still src/index.ts Hook out/stills/hook-f048.png --frame=48 --gl=swangle --concurrency=2
+          npx remotion still src/index.ts Hook out/stills/hook-f138.png --frame=138 --gl=swangle --concurrency=2
+          npx remotion still src/index.ts Hook out/stills/hook-f202.png --frame=202 --gl=swangle --concurrency=2
+          npx remotion still src/index.ts Hook out/stills/hook-f220.png --frame=220 --gl=swangle --concurrency=2
+          npx remotion still src/index.ts Hook out/stills/hook-f282.png --frame=282 --gl=swangle --concurrency=2
+
+      - name: Render Hook MP4 (preview mode, 0.5x scale)
+        if: ${{ inputs.mode == 'preview' }}
+        run: |
+          npx remotion render src/index.ts Hook out/hook-preview.mp4 \
+            --gl=swangle \
+            --concurrency=2 \
+            --scale=0.5 \
+            --codec=h264 \
+            --pixel-format=yuv420p
+
+      - name: Render Hook MP4 (final mode, full 1080x1920)
+        if: ${{ inputs.mode == 'final' }}
         run: |
           npx remotion render src/index.ts Hook out/hook.mp4 \
             --gl=swangle \
@@ -38,18 +67,11 @@ jobs:
             --codec=h264 \
             --pixel-format=yuv420p
 
-      - name: Render 4 review PNG stills (frames 30, 120, 195, 234)
-        run: |
-          npx remotion still src/index.ts Hook out/stills/hook-f030.png --frame=30 --gl=swangle --concurrency=2
-          npx remotion still src/index.ts Hook out/stills/hook-f120.png --frame=120 --gl=swangle --concurrency=2
-          npx remotion still src/index.ts Hook out/stills/hook-f195.png --frame=195 --gl=swangle --concurrency=2
-          npx remotion still src/index.ts Hook out/stills/hook-f234.png --frame=234 --gl=swangle --concurrency=2
-
-      - name: Upload MP4 and review stills
+      - name: Upload review stills and rendered MP4
         uses: actions/upload-artifact@v4
         with:
-          name: hook-render-and-stills
+          name: hook-render-${{ inputs.mode }}
           path: |
-            out/hook.mp4
             out/stills/*.png
+            out/*.mp4
           retention-days: 14

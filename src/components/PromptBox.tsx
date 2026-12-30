@@ -1,10 +1,13 @@
 import React, {useEffect, useMemo} from 'react';
 import * as THREE from 'three';
 import {HOOK_COLORS, STAGE_3D} from '../hookTheme';
+import {clamp01} from '../utils/prng';
 
 export interface PromptBoxProps {
-  mode: 'prompt' | 'search';
-  typedText: string;
+  /** Smooth morph factor: 0 = prompt bar ("Make my anime short"), 1 = search bar ("how to make AI anime"). */
+  morphT: number;
+  promptText: string;
+  searchText: string;
   caretOn: boolean;
   position: [number, number, number];
   rotation: [number, number, number];
@@ -51,13 +54,17 @@ function drawRoundRect(
 }
 
 /**
- * Sleek dark 3D beveled PromptBar / SearchBar slab (#1C1C1E, amber #F29F24 send button).
- * Rendered inside Three.js using a high-DPI CanvasTexture for razor-sharp Swangle perspective.
- * Bottom edge stays strictly above y=1525 in the Instagram 1080x1920 safe zone.
+ * Single anchored bottom dark-glass rounded bar (y <= 1525px).
+ * - ZERO duplicate @rishika_ai_studio text or ANIME PROMPT pill inside.
+ * - ZERO Z-fighting: front face sits 0.018 units proud of flat un-beveled slab front.
+ * - Morphs smoothly from "Make my anime short" (amber send arrow) into
+ *   magnifying glass + "how to make AI anime" (subtle red ring).
+ * - MeshStandardMaterial only.
  */
 export const PromptBox: React.FC<PromptBoxProps> = ({
-  mode,
-  typedText,
+  morphT,
+  promptText,
+  searchText,
   caretOn,
   position,
   rotation,
@@ -69,26 +76,23 @@ export const PromptBox: React.FC<PromptBoxProps> = ({
     const w = STAGE_3D.promptWidth;
     const h = STAGE_3D.promptHeight;
     const d = STAGE_3D.promptDepth;
-    const shape = makeRoundedSlabShape(w, h, 0.14);
+    const shape = makeRoundedSlabShape(w, h, 0.16);
     const extruded = new THREE.ExtrudeGeometry(shape, {
       depth: d,
-      bevelEnabled: true,
-      bevelThickness: 0.025,
-      bevelSize: 0.022,
-      bevelSegments: 3,
-      curveSegments: 10,
+      bevelEnabled: false,
+      curveSegments: 14,
     });
     extruded.center();
 
-    // Exact front plane matching slab face.
-    const plane = new THREE.PlaneGeometry(w - 0.02, h - 0.02);
+    // Inset front face plane slightly so edges sit flush with the slab border.
+    const plane = new THREE.PlaneGeometry(w - 0.04, h - 0.04);
     return {slabGeo: extruded, frontGeo: plane};
   }, []);
 
   const {canvas, tex} = useMemo(() => {
     const c = document.createElement('canvas');
     c.width = 1024;
-    c.height = 304;
+    c.height = 286;
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 4;
@@ -103,129 +107,89 @@ export const PromptBox: React.FC<PromptBoxProps> = ({
     };
   }, [slabGeo, frontGeo, tex]);
 
-  // Repaint CanvasTexture deterministically for the current frame state.
+  const m = clamp01(morphT);
   const ctx = canvas.getContext('2d');
   if (ctx) {
     const W = canvas.width;
     const H = canvas.height;
     ctx.clearRect(0, 0, W, H);
 
-    // Rounded dark card background matching #1C1C1E with soft inner top specular sheen.
-    drawRoundRect(ctx, 4, 4, W - 8, H - 8, 44);
+    // Sleek dark-glass rounded bar background.
+    drawRoundRect(ctx, 8, 8, W - 16, H - 16, 48);
     const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
-    bgGrad.addColorStop(0, mode === 'search' ? '#242529' : '#262629');
-    bgGrad.addColorStop(0.55, HOOK_COLORS.cardDark);
-    bgGrad.addColorStop(1, '#161618');
+    bgGrad.addColorStop(0, '#23252D');
+    bgGrad.addColorStop(0.5, '#191A20');
+    bgGrad.addColorStop(1, '#121318');
     ctx.fillStyle = bgGrad;
     ctx.fill();
 
-    // Crisp rim stroke.
-    ctx.lineWidth = 3;
-    ctx.strokeStyle =
-      mode === 'search' ? 'rgba(239, 68, 68, 0.35)' : 'rgba(255, 255, 255, 0.14)';
+    // Rim stroke transitions softly from glass white to subtle crimson red ring in search mode.
+    const redR = Math.round(255 - (255 - 239) * m);
+    const redG = Math.round(255 - (255 - 68) * m);
+    const redB = Math.round(255 - (255 - 68) * m);
+    const rimA = 0.16 + m * 0.34;
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = `rgba(${redR}, ${redG}, ${redB}, ${rimA.toFixed(2)})`;
     ctx.stroke();
 
-    // Top 2px specular rim highlight line.
-    const rimGrad = ctx.createLinearGradient(120, 0, W - 120, 0);
-    rimGrad.addColorStop(0, 'rgba(255,255,255,0)');
-    rimGrad.addColorStop(0.5, 'rgba(255,255,255,0.28)');
-    rimGrad.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = rimGrad;
-    ctx.fillRect(100, 6, W - 200, 4);
+    // Soft top specular glass sheen line.
+    const sheen = ctx.createLinearGradient(120, 0, W - 120, 0);
+    sheen.addColorStop(0, 'rgba(255,255,255,0)');
+    sheen.addColorStop(0.5, 'rgba(255,255,255,0.22)');
+    sheen.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(100, 12, W - 200, 3);
 
-    // Top meta label row.
-    ctx.font = '700 22px Figtree, Inter, sans-serif';
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.48)';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(mode === 'search' ? 'SEARCH TUTORIALS' : '@rishika_ai_studio', 54, 58);
-
-    // Mode pill on top right.
-    const badgeText = mode === 'search' ? 'SEARCH' : 'ANIME PROMPT';
-    const badgeColor = mode === 'search' ? '#EF4444' : HOOK_COLORS.amber;
-    ctx.font = '800 18px Figtree, Inter, sans-serif';
-    const btw = ctx.measureText(badgeText).width;
-    drawRoundRect(ctx, W - btw - 92, 40, btw + 40, 34, 17);
-    ctx.fillStyle =
-      mode === 'search' ? 'rgba(239, 68, 68, 0.16)' : 'rgba(242, 159, 36, 0.16)';
-    ctx.fill();
-    ctx.fillStyle = badgeColor;
-    ctx.fillText(badgeText, W - btw - 72, 58);
-
-    // Subtle divider line.
-    ctx.fillStyle = 'rgba(255,255,255,0.06)';
-    ctx.fillRect(52, 92, W - 104, 2);
-
-    // Search magnifying glass icon on left when in search mode.
-    const textStartX = mode === 'search' ? 116 : 54;
-    if (mode === 'search') {
+    // --- PROMPT MODE CONTENT (fades out as morphT -> 1) ---
+    if (m < 0.99) {
       ctx.save();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
-      ctx.lineWidth = 6;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.arc(74, 158, 17, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(86, 170);
-      ctx.lineTo(100, 184);
-      ctx.stroke();
-      ctx.restore();
-    }
+      ctx.globalAlpha = 1 - m;
 
-    // Live typed string.
-    const displayStr = typedText;
-    ctx.font = '700 50px Figtree, Inter, sans-serif';
-    ctx.fillStyle = '#FFFFFF';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(displayStr, textStartX, 160);
+      ctx.font = '700 54px Figtree, Inter, sans-serif';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(promptText, 58, 114);
 
-    // Blinking amber caret.
-    const strW = ctx.measureText(displayStr).width;
-    if (caretOn) {
-      ctx.fillStyle = mode === 'search' ? '#EF4444' : HOOK_COLORS.amber;
-      drawRoundRect(ctx, textStartX + strW + 10, 128, 6, 62, 3);
+      const tw = ctx.measureText(promptText).width;
+      if (caretOn && m < 0.5) {
+        ctx.fillStyle = HOOK_COLORS.amber;
+        drawRoundRect(ctx, 58 + tw + 10, 82, 6, 64, 3);
+        ctx.fill();
+      }
+
+      // Subtle minimal bottom chip row.
+      drawRoundRect(ctx, 58, 192, 54, 48, 24);
+      ctx.fillStyle = 'rgba(255,255,255,0.08)';
       ctx.fill();
-    }
+      ctx.font = '600 32px Figtree, Inter, sans-serif';
+      ctx.fillStyle = 'rgba(255,255,255,0.82)';
+      ctx.fillText('+', 75, 215);
 
-    // Bottom action row.
-    // Left chip.
-    drawRoundRect(ctx, 54, 222, 62, 52, 26);
-    ctx.fillStyle = 'rgba(255,255,255,0.08)';
-    ctx.fill();
-    ctx.font = '600 34px Figtree, Inter, sans-serif';
-    ctx.fillStyle = 'rgba(255,255,255,0.85)';
-    ctx.fillText('+', 75, 247);
+      const chips = ['Chat', 'Scenes', 'Audio'];
+      let cx = 132;
+      chips.forEach((lbl, idx) => {
+        ctx.font = '600 23px Figtree, Inter, sans-serif';
+        const cw = ctx.measureText(lbl).width + 38;
+        drawRoundRect(ctx, cx, 194, cw, 44, 22);
+        ctx.fillStyle = idx === 0 ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.04)';
+        ctx.fill();
+        ctx.fillStyle = idx === 0 ? '#FFFFFF' : 'rgba(255,255,255,0.52)';
+        ctx.fillText(lbl, cx + 19, 217);
+        cx += cw + 12;
+      });
 
-    drawRoundRect(ctx, 132, 226, mode === 'search' ? 236 : 210, 44, 22);
-    ctx.fillStyle = 'rgba(255,255,255,0.06)';
-    ctx.fill();
-    ctx.font = '600 22px Figtree, Inter, sans-serif';
-    ctx.fillStyle = 'rgba(255,255,255,0.58)';
-    ctx.fillText(mode === 'search' ? 'Filter: Working only' : 'Anime Engine v2', 154, 249);
-
-    // Right amber send button (#F29F24).
-    const btnScale = 1 + sendPulse * 0.08;
-    ctx.save();
-    ctx.translate(W - 92, 246);
-    ctx.scale(btnScale, btnScale);
-    drawRoundRect(ctx, -38, -32, 76, 64, 20);
-    ctx.fillStyle = mode === 'search' ? '#3F3F46' : HOOK_COLORS.amber;
-    ctx.fill();
-
-    // Up arrow icon or search arrow.
-    ctx.strokeStyle = mode === 'search' ? '#FFFFFF' : '#141416';
-    ctx.lineWidth = 6.5;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    if (mode === 'search') {
-      ctx.beginPath();
-      ctx.moveTo(-14, 0);
-      ctx.lineTo(14, 0);
-      ctx.moveTo(4, -10);
-      ctx.lineTo(14, 0);
-      ctx.lineTo(4, 10);
-      ctx.stroke();
-    } else {
+      // Right amber send arrow button (#F59E0B).
+      const btnScale = 1 + sendPulse * 0.08;
+      ctx.save();
+      ctx.translate(W - 88, 212);
+      ctx.scale(btnScale, btnScale);
+      drawRoundRect(ctx, -40, -34, 80, 68, 20);
+      ctx.fillStyle = HOOK_COLORS.amber;
+      ctx.fill();
+      ctx.strokeStyle = '#141418';
+      ctx.lineWidth = 7;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
       ctx.beginPath();
       ctx.moveTo(0, 14);
       ctx.lineTo(0, -14);
@@ -233,8 +197,74 @@ export const PromptBox: React.FC<PromptBoxProps> = ({
       ctx.lineTo(0, -14);
       ctx.lineTo(12, -2);
       ctx.stroke();
+      ctx.restore();
+
+      ctx.restore();
     }
-    ctx.restore();
+
+    // --- SEARCH MODE CONTENT (fades in as morphT -> 1) ---
+    if (m > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = m;
+
+      // Clean pill-style inner search well centered vertically.
+      drawRoundRect(ctx, 40, 68, W - 80, 150, 75);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.35)';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      // Magnifying glass icon on left.
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.lineWidth = 7;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(98, 138, 20, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(112, 152);
+      ctx.lineTo(128, 168);
+      ctx.stroke();
+      ctx.restore();
+
+      // Typed search text.
+      ctx.font = '700 49px Figtree, Inter, sans-serif';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(searchText, 158, 144);
+
+      const sw = ctx.measureText(searchText).width;
+      if (caretOn && m >= 0.5) {
+        ctx.fillStyle = HOOK_COLORS.crimsonLock;
+        drawRoundRect(ctx, 158 + sw + 10, 114, 6, 60, 3);
+        ctx.fill();
+      }
+
+      // Subtle right red ring indicator dot/arrow.
+      ctx.beginPath();
+      ctx.arc(W - 102, 143, 30, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.14)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.58)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 5.5;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(W - 112, 143);
+      ctx.lineTo(W - 92, 143);
+      ctx.moveTo(W - 100, 134);
+      ctx.lineTo(W - 91, 143);
+      ctx.lineTo(W - 100, 152);
+      ctx.stroke();
+
+      ctx.restore();
+    }
 
     tex.needsUpdate = true;
   }
@@ -243,25 +273,38 @@ export const PromptBox: React.FC<PromptBoxProps> = ({
 
   return (
     <group position={position} rotation={rotation} scale={[scale, scale, scale]}>
-      {/* Extruded metallic dark matte body */}
-      <mesh geometry={slabGeo} receiveShadow castShadow>
+      {/* Dark matte slab body (bevelEnabled=false -> exact front Z = +promptDepth/2) */}
+      <mesh geometry={slabGeo}>
         <meshStandardMaterial
-          color="#1C1C1E"
-          roughness={0.52}
-          metalness={0.28}
+          color="#17181E"
+          roughness={0.58}
+          metalness={0.22}
         />
       </mesh>
-      {/* Crisp high-DPI front face */}
-      <mesh geometry={frontGeo} position={[0, 0, STAGE_3D.promptDepth * 0.5 + 0.028]}>
-        <meshBasicMaterial map={tex} transparent />
-      </mesh>
-      {/* Subtle amber rim glow strip along top back edge */}
-      <mesh position={[0, STAGE_3D.promptHeight * 0.5 + 0.008, -0.02]}>
-        <boxGeometry args={[STAGE_3D.promptWidth * 0.65, 0.012, 0.04]} />
-        <meshBasicMaterial
-          color={mode === 'search' ? HOOK_COLORS.crimsonLock : HOOK_COLORS.amber}
+      {/* Crisp unshaded UI front face sitting +0.018 units clear of slab face (zero Z-fighting!) */}
+      <mesh geometry={frontGeo} position={[0, 0, STAGE_3D.promptDepth * 0.5 + 0.018]}>
+        <meshStandardMaterial
+          color="#000000"
+          emissive="#FFFFFF"
+          emissiveMap={tex}
+          emissiveIntensity={1.0}
+          roughness={1}
+          metalness={0}
           transparent
-          opacity={0.42}
+          side={THREE.FrontSide}
+        />
+      </mesh>
+      {/* Top thin contact accent strip */}
+      <mesh position={[0, STAGE_3D.promptHeight * 0.5 + 0.008, 0]}>
+        <boxGeometry args={[STAGE_3D.promptWidth * 0.72, 0.012, 0.04]} />
+        <meshStandardMaterial
+          color={m > 0.5 ? HOOK_COLORS.crimsonLock : HOOK_COLORS.amber}
+          emissive={m > 0.5 ? HOOK_COLORS.crimsonLock : HOOK_COLORS.amber}
+          emissiveIntensity={0.65}
+          roughness={0.4}
+          metalness={0.1}
+          transparent
+          opacity={0.48}
         />
       </mesh>
     </group>

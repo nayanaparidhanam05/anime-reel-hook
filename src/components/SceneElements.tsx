@@ -2,7 +2,12 @@ import React, {useEffect, useMemo} from 'react';
 import * as THREE from 'three';
 import {staticFile} from 'remotion';
 import {HOOK_COLORS} from '../hookTheme';
-import {PLACEHOLDER_CARDS, STILL_FILES, TOTAL_WALL_CARDS, PlaceholderCardMeta} from '../stillsConfig';
+import {
+  PLACEHOLDER_CARDS,
+  STILL_FILES,
+  TOTAL_WALL_CARDS,
+  PlaceholderCardMeta,
+} from '../stillsConfig';
 import {clamp01, easeInOutCubic, easeOutCubic, lerp} from '../utils/prng';
 
 function drawRoundRect(
@@ -27,100 +32,322 @@ function drawRoundRect(
 }
 
 /**
- * Generates a rich stylized anime-frame placeholder texture when public/stills/ has < 12 stills.
+ * Rich varied anime composition artwork generator (fallback when public/stills/ is empty).
+ * Produces distinct silhouettes, skies, buildings, waves, lanterns, tracks, and clouds per slot.
  */
-function createPlaceholderCardTexture(meta: PlaceholderCardMeta, index: number): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 420;
-  c.height = 520;
-  const ctx = c.getContext('2d')!;
-
-  // Layered atmospheric sky.
-  const sky = ctx.createLinearGradient(0, 0, 0, c.height);
-  sky.addColorStop(0, meta.bgTop);
-  sky.addColorStop(0.68, meta.bgBottom);
-  sky.addColorStop(1, '#0C0D12');
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, c.width, c.height);
-
-  // Glowing anime moon / sun disc.
-  const mx = 110 + ((index * 73) % 200);
-  const my = 145 + ((index * 41) % 80);
-  const halo = ctx.createRadialGradient(mx, my, 12, mx, my, 125);
-  halo.addColorStop(0, meta.moonColor);
-  halo.addColorStop(0.32, `${meta.accent}55`);
-  halo.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = halo;
-  ctx.fillRect(0, 0, c.width, c.height);
-
-  ctx.beginPath();
-  ctx.arc(mx, my, 46, 0, Math.PI * 2);
-  ctx.fillStyle = meta.moonColor;
-  ctx.fill();
-
-  // Diagonal anime speed lines.
+function paintAnimeArtwork(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  meta: PlaceholderCardMeta,
+  idx: number,
+) {
   ctx.save();
-  ctx.strokeStyle = 'rgba(255,255,255,0.09)';
-  ctx.lineWidth = 2;
-  for (let i = 0; i < 8; i++) {
-    const sx = (i * 68 + index * 29) % 420;
-    ctx.beginPath();
-    ctx.moveTo(sx, 0);
-    ctx.lineTo(sx - 120, c.height);
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  // Stylized foreground silhouette skyline / hills.
-  ctx.fillStyle = 'rgba(10, 12, 18, 0.88)';
   ctx.beginPath();
-  ctx.moveTo(0, 520);
-  ctx.lineTo(0, 340);
-  const steps = 6;
-  for (let s = 0; s <= steps; s++) {
-    const px = (s / steps) * 420;
-    const py = 270 + ((s * 57 + index * 37) % 105);
-    ctx.lineTo(px, py);
-  }
-  ctx.lineTo(420, 520);
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+
+  const [cTop, cMid, cGround, cAccent] = meta.palette;
+  const sky = ctx.createLinearGradient(x, y, x, y + h);
+  sky.addColorStop(0, cTop);
+  sky.addColorStop(0.58, cMid);
+  sky.addColorStop(1, cGround);
+  ctx.fillStyle = sky;
+  ctx.fillRect(x, y, w, h);
+
+  // Diagonal anime light shafts for depth.
+  const shaft = ctx.createLinearGradient(x, y, x + w * 0.8, y + h * 0.8);
+  shaft.addColorStop(0, `${cAccent}38`);
+  shaft.addColorStop(0.5, `${cAccent}10`);
+  shaft.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = shaft;
+  ctx.beginPath();
+  ctx.moveTo(x + w * (0.1 + (idx % 3) * 0.2), y);
+  ctx.lineTo(x + w * (0.45 + (idx % 3) * 0.15), y);
+  ctx.lineTo(x + w * 0.9, y + h);
+  ctx.lineTo(x + w * 0.4, y + h);
   ctx.closePath();
   ctx.fill();
 
-  // Subtle glowing accent horizon bars / neon windows.
-  ctx.fillStyle = meta.accent;
-  for (let b = 0; b < 5; b++) {
-    const bx = 38 + b * 76 + ((index * 13) % 18);
-    const by = 360 + ((b * 23 + index * 17) % 50);
-    ctx.globalAlpha = 0.72;
-    ctx.fillRect(bx, by, 22, 6);
+  switch (meta.style) {
+    case 'sunset_city': {
+      // Glowing low sun
+      const sg = ctx.createRadialGradient(x + w * 0.52, y + h * 0.52, 4, x + w * 0.52, y + h * 0.52, w * 0.42);
+      sg.addColorStop(0, cAccent);
+      sg.addColorStop(0.4, `${cMid}88`);
+      sg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = sg;
+      ctx.fillRect(x, y, w, h);
+      // City skyline silhouettes
+      ctx.fillStyle = cGround;
+      for (let i = 0; i < 9; i++) {
+        const bw = w / 8;
+        const bh = h * (0.22 + ((i * 37 + idx * 13) % 35) / 100);
+        ctx.fillRect(x + i * bw * 0.9, y + h - bh, bw * 0.86, bh);
+        // Tiny warm windows
+        ctx.fillStyle = `${cAccent}BB`;
+        for (let r = 0; r < 3; r++) {
+          ctx.fillRect(x + i * bw * 0.9 + 6, y + h - bh + 12 + r * 14, bw * 0.18, 5);
+          ctx.fillRect(x + i * bw * 0.9 + bw * 0.42, y + h - bh + 18 + r * 14, bw * 0.16, 5);
+        }
+        ctx.fillStyle = cGround;
+      }
+      break;
+    }
+    case 'ocean_wave': {
+      // Fluffy bright anime clouds
+      ctx.fillStyle = 'rgba(255,255,255,0.68)';
+      for (let c = 0; c < 4; c++) {
+        ctx.beginPath();
+        ctx.arc(x + w * (0.18 + c * 0.22), y + h * (0.24 + (c % 2) * 0.06), w * 0.14, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Layered rolling waves
+      for (let layer = 0; layer < 4; layer++) {
+        ctx.fillStyle = layer === 3 ? '#FFFFFF' : layer % 2 === 0 ? cGround : cMid;
+        ctx.beginPath();
+        const baseY = y + h * (0.56 + layer * 0.11);
+        ctx.moveTo(x, y + h);
+        for (let s = 0; s <= 12; s++) {
+          const px = x + (s / 12) * w;
+          const py = baseY + Math.sin(s * 0.9 + layer + idx) * (h * 0.05);
+          ctx.lineTo(px, py);
+        }
+        ctx.lineTo(x + w, y + h);
+        ctx.closePath();
+        ctx.fill();
+      }
+      break;
+    }
+    case 'sakura_path': {
+      // Sunlit path receding
+      ctx.fillStyle = '#3B1E4E';
+      ctx.beginPath();
+      ctx.moveTo(x + w * 0.42, y + h * 0.56);
+      ctx.lineTo(x + w * 0.58, y + h * 0.56);
+      ctx.lineTo(x + w * 0.88, y + h);
+      ctx.lineTo(x + w * 0.12, y + h);
+      ctx.closePath();
+      ctx.fill();
+      // Blossom canopies
+      for (let p = 0; p < 14; p++) {
+        ctx.fillStyle = p % 2 === 0 ? cAccent : cMid;
+        ctx.beginPath();
+        const side = p < 7 ? 0.08 + (p % 4) * 0.1 : 0.65 + (p % 4) * 0.1;
+        ctx.arc(x + w * side, y + h * (0.14 + ((p * 23) % 34) / 100), w * 0.12, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Floating petals
+      ctx.fillStyle = '#FFF5F9';
+      for (let d = 0; d < 18; d++) {
+        ctx.beginPath();
+        ctx.ellipse(
+          x + ((d * 53 + idx * 19) % Math.max(1, w)),
+          y + ((d * 37 + idx * 29) % Math.max(1, h)),
+          4,
+          2,
+          d * 0.6,
+          0,
+          Math.PI * 2,
+        );
+        ctx.fill();
+      }
+      break;
+    }
+    case 'torii_dusk': {
+      // Distant mountain ridge
+      ctx.fillStyle = cGround;
+      ctx.beginPath();
+      ctx.moveTo(x, y + h);
+      ctx.lineTo(x, y + h * 0.62);
+      ctx.lineTo(x + w * 0.34, y + h * 0.46);
+      ctx.lineTo(x + w * 0.65, y + h * 0.58);
+      ctx.lineTo(x + w, y + h * 0.42);
+      ctx.lineTo(x + w, y + h);
+      ctx.closePath();
+      ctx.fill();
+      // Crisp crimson torii silhouette
+      ctx.fillStyle = '#DC2626';
+      ctx.fillRect(x + w * 0.22, y + h * 0.32, w * 0.56, h * 0.06);
+      ctx.fillRect(x + w * 0.28, y + h * 0.41, w * 0.44, h * 0.045);
+      ctx.fillRect(x + w * 0.33, y + h * 0.34, w * 0.06, h * 0.56);
+      ctx.fillRect(x + w * 0.61, y + h * 0.34, w * 0.06, h * 0.56);
+      // Warm glow behind gate
+      ctx.fillStyle = `${cAccent}45`;
+      ctx.beginPath();
+      ctx.arc(x + w * 0.5, y + h * 0.52, w * 0.14, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'lantern_night': {
+      // Dark water reflection base
+      ctx.fillStyle = '#090B14';
+      ctx.fillRect(x, y + h * 0.62, w, h * 0.38);
+      // Floating lanterns + water trails
+      for (let i = 0; i < 8; i++) {
+        const lx = x + w * (0.1 + i * 0.115);
+        const ly = y + h * (0.34 + ((i * 19 + idx * 7) % 24) / 100);
+        const lg = ctx.createRadialGradient(lx, ly, 2, lx, ly, w * 0.09);
+        lg.addColorStop(0, '#FEF08A');
+        lg.addColorStop(0.45, cAccent);
+        lg.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = lg;
+        ctx.beginPath();
+        ctx.arc(lx, ly, w * 0.09, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = `${cAccent}55`;
+        ctx.fillRect(lx - 4, y + h * 0.65, 8, h * 0.25);
+      }
+      break;
+    }
+    case 'cloud_train': {
+      // Dramatic viaduct bridge across sunset clouds
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      for (let c = 0; c < 6; c++) {
+        ctx.beginPath();
+        ctx.arc(x + w * (c * 0.2), y + h * 0.72, w * 0.19, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = cGround;
+      ctx.fillRect(x, y + h * 0.52, w, h * 0.06);
+      for (let p = 0; p < 5; p++) {
+        ctx.fillRect(x + w * (0.1 + p * 0.2), y + h * 0.56, w * 0.05, h * 0.44);
+      }
+      // Glowing train car windows
+      ctx.fillStyle = '#1E1B4B';
+      ctx.fillRect(x + w * 0.06, y + h * 0.43, w * 0.72, h * 0.095);
+      ctx.fillStyle = cAccent;
+      for (let win = 0; win < 8; win++) {
+        ctx.fillRect(x + w * (0.09 + win * 0.085), y + h * 0.455, w * 0.055, h * 0.042);
+      }
+      break;
+    }
+    case 'neon_alley':
+    case 'cyber_rooftop': {
+      // Perspective neon alley walls
+      ctx.fillStyle = cGround;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + w * 0.3, y + h * 0.35);
+      ctx.lineTo(x + w * 0.3, y + h);
+      ctx.lineTo(x, y + h);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(x + w, y);
+      ctx.lineTo(x + w * 0.7, y + h * 0.35);
+      ctx.lineTo(x + w * 0.7, y + h);
+      ctx.lineTo(x + w, y + h);
+      ctx.closePath();
+      ctx.fill();
+      // Vertical neon signs
+      ctx.fillStyle = cAccent;
+      ctx.fillRect(x + w * 0.14, y + h * 0.18, w * 0.07, h * 0.38);
+      ctx.fillStyle = '#F43F5E';
+      ctx.fillRect(x + w * 0.79, y + h * 0.22, w * 0.07, h * 0.34);
+      // Rain streaks
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      ctx.lineWidth = 1.5;
+      for (let r = 0; r < 14; r++) {
+        const rx = x + ((r * 41 + idx * 17) % Math.max(1, w));
+        ctx.beginPath();
+        ctx.moveTo(rx, y);
+        ctx.lineTo(rx - 18, y + h);
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'mecha_grid': {
+      // Blueprint grid floor + cockpit silhouette
+      ctx.strokeStyle = `${cAccent}45`;
+      ctx.lineWidth = 2;
+      for (let g = 0; g < 6; g++) {
+        ctx.beginPath();
+        ctx.moveTo(x, y + h * (0.55 + g * 0.08));
+        ctx.lineTo(x + w, y + h * (0.55 + g * 0.08));
+        ctx.stroke();
+      }
+      ctx.fillStyle = cGround;
+      ctx.beginPath();
+      ctx.moveTo(x + w * 0.28, y + h);
+      ctx.lineTo(x + w * 0.38, y + h * 0.32);
+      ctx.lineTo(x + w * 0.5, y + h * 0.2);
+      ctx.lineTo(x + w * 0.62, y + h * 0.32);
+      ctx.lineTo(x + w * 0.72, y + h);
+      ctx.closePath();
+      ctx.fill();
+      // Glowing visor slit
+      ctx.fillStyle = cAccent;
+      ctx.fillRect(x + w * 0.42, y + h * 0.33, w * 0.16, h * 0.04);
+      break;
+    }
+    case 'alpine_sky':
+    default: {
+      // Bright layered clouds & crisp alpine peaks
+      ctx.fillStyle = '#FFFFFF';
+      for (let c = 0; c < 5; c++) {
+        ctx.beginPath();
+        ctx.arc(x + w * (0.14 + c * 0.2), y + h * 0.34, w * 0.16, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = cGround;
+      ctx.beginPath();
+      ctx.moveTo(x, y + h);
+      ctx.lineTo(x + w * 0.28, y + h * 0.5);
+      ctx.lineTo(x + w * 0.55, y + h * 0.72);
+      ctx.lineTo(x + w * 0.82, y + h * 0.44);
+      ctx.lineTo(x + w, y + h * 0.68);
+      ctx.lineTo(x + w, y + h);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
   }
-  ctx.globalAlpha = 1;
 
-  // Frame border & bottom metadata badge.
-  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
-  ctx.lineWidth = 4;
-  drawRoundRect(ctx, 8, 8, c.width - 16, c.height - 16, 20);
-  ctx.stroke();
+  ctx.restore();
+}
 
-  // Episode tag pill.
-  drawRoundRect(ctx, 26, 28, 152, 36, 18);
-  ctx.fillStyle = 'rgba(12, 12, 16, 0.72)';
+function createWallCardTexture(meta: PlaceholderCardMeta, idx: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 400;
+  c.height = 310;
+  const ctx = c.getContext('2d')!;
+
+  drawRoundRect(ctx, 4, 4, c.width - 8, c.height - 8, 22);
+  ctx.fillStyle = '#181A22';
   ctx.fill();
-  ctx.font = '700 18px Figtree, Inter, sans-serif';
-  ctx.fillStyle = meta.accent;
-  ctx.textBaseline = 'middle';
-  ctx.fillText(meta.tag, 42, 46);
+  ctx.save();
+  drawRoundRect(ctx, 4, 4, c.width - 8, 212, 20);
+  ctx.clip();
+  paintAnimeArtwork(ctx, 4, 4, c.width - 8, 212, meta, idx);
+  ctx.restore();
 
-  // Title caption bar at bottom.
-  const botGrad = ctx.createLinearGradient(0, 395, 0, 520);
-  botGrad.addColorStop(0, 'rgba(12,12,16,0)');
-  botGrad.addColorStop(1, 'rgba(12,12,16,0.92)');
-  ctx.fillStyle = botGrad;
-  ctx.fillRect(0, 395, c.width, 125);
-
-  ctx.font = '800 28px Figtree, Inter, sans-serif';
+  // Timestamp badge
+  drawRoundRect(ctx, 326, 174, 62, 28, 8);
+  ctx.fillStyle = 'rgba(0,0,0,0.78)';
+  ctx.fill();
+  ctx.font = '700 16px Figtree, Inter, sans-serif';
   ctx.fillStyle = '#FFFFFF';
-  ctx.fillText(meta.title, 28, 468);
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+  ctx.fillText(meta.tag, 357, 189);
+
+  // Title + views row
+  ctx.textAlign = 'left';
+  ctx.font = '700 22px Figtree, Inter, sans-serif';
+  ctx.fillStyle = '#F8FAFC';
+  ctx.fillText(meta.title, 18, 244);
+  ctx.font = '500 17px Figtree, Inter, sans-serif';
+  ctx.fillStyle = 'rgba(255,255,255,0.52)';
+  ctx.fillText(`${meta.channel} · ${meta.views}`, 18, 276);
+
+  // Crisp subtle border
+  drawRoundRect(ctx, 4, 4, c.width - 8, c.height - 8, 22);
+  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+  ctx.lineWidth = 3;
+  ctx.stroke();
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -128,7 +355,26 @@ function createPlaceholderCardTexture(meta: PlaceholderCardMeta, index: number):
   return tex;
 }
 
-/** Soft studio gradient backdrop dome so background feels rich matte charcoal, never dead void. */
+function createTileTexture(meta: PlaceholderCardMeta, idx: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 176;
+  const ctx = c.getContext('2d')!;
+  drawRoundRect(ctx, 2, 2, 252, 172, 16);
+  ctx.save();
+  ctx.clip();
+  paintAnimeArtwork(ctx, 2, 2, 252, 172, meta, idx);
+  ctx.restore();
+  drawRoundRect(ctx, 2, 2, 252, 172, 16);
+  ctx.strokeStyle = 'rgba(255,255,255,0.34)';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Soft studio gradient backdrop so background feels rich matte dark slate, never void. */
 export const StudioBackdrop: React.FC<{beatIndex: number; frame: number}> = ({beatIndex, frame}) => {
   const tex = useMemo(() => {
     const c = document.createElement('canvas');
@@ -138,16 +384,16 @@ export const StudioBackdrop: React.FC<{beatIndex: number; frame: number}> = ({be
     ctx.fillStyle = HOOK_COLORS.bgMatte;
     ctx.fillRect(0, 0, 512, 512);
 
-    const g1 = ctx.createRadialGradient(256, 220, 20, 256, 230, 340);
-    g1.addColorStop(0, 'rgba(42, 54, 82, 0.55)');
-    g1.addColorStop(0.55, 'rgba(24, 24, 28, 0.25)');
-    g1.addColorStop(1, 'rgba(18, 18, 18, 0)');
+    const g1 = ctx.createRadialGradient(256, 230, 18, 256, 230, 340);
+    g1.addColorStop(0, 'rgba(46, 56, 82, 0.45)');
+    g1.addColorStop(0.55, 'rgba(24, 25, 32, 0.22)');
+    g1.addColorStop(1, 'rgba(18, 18, 21, 0)');
     ctx.fillStyle = g1;
     ctx.fillRect(0, 0, 512, 512);
 
-    const g2 = ctx.createRadialGradient(256, 360, 10, 256, 360, 240);
-    g2.addColorStop(0, 'rgba(242, 159, 36, 0.14)');
-    g2.addColorStop(1, 'rgba(18, 18, 18, 0)');
+    const g2 = ctx.createRadialGradient(256, 360, 12, 256, 360, 230);
+    g2.addColorStop(0, 'rgba(245, 158, 11, 0.12)');
+    g2.addColorStop(1, 'rgba(18, 18, 21, 0)');
     ctx.fillStyle = g2;
     ctx.fillRect(0, 0, 512, 512);
 
@@ -158,15 +404,18 @@ export const StudioBackdrop: React.FC<{beatIndex: number; frame: number}> = ({be
 
   useEffect(() => () => tex.dispose(), [tex]);
 
-  const pulse = 0.85 + Math.sin(frame * 0.05) * 0.08 + (beatIndex === 2 ? 0.15 : 0);
+  const pulse = 0.85 + Math.sin(frame * 0.05) * 0.06 + (beatIndex === 2 ? 0.12 : 0);
 
   return (
-    <mesh position={[0, 0.2, -13]} scale={[18, 22, 1]}>
+    <mesh position={[0, 0.2, -13.5]} scale={[20, 24, 1]}>
       <planeGeometry args={[1, 1]} />
-      <meshBasicMaterial
-        map={tex}
-        transparent
-        opacity={Math.min(1, pulse)}
+      <meshStandardMaterial
+        color="#000000"
+        emissive="#FFFFFF"
+        emissiveMap={tex}
+        emissiveIntensity={Math.min(1, pulse)}
+        roughness={1}
+        metalness={0}
         depthWrite={false}
         fog={false}
       />
@@ -181,7 +430,7 @@ interface StillsWallProps {
 }
 
 /**
- * Beat 1: Full-bleed tilted 3D wall of 12 stills drifting smoothly in depth with fog falloff.
+ * Beat 1: Dense curved concave wall of 28 varied anime cards with outer-edge depth dimming.
  */
 export const StillsWall: React.FC<StillsWallProps> = ({frame, opacity, visible}) => {
   const textures = useMemo(() => {
@@ -193,49 +442,56 @@ export const StillsWall: React.FC<StillsWallProps> = ({frame, opacity, visible})
         t.colorSpace = THREE.SRGBColorSpace;
         return t;
       }
-      return createPlaceholderCardTexture(PLACEHOLDER_CARDS[i % PLACEHOLDER_CARDS.length], i);
+      return createWallCardTexture(PLACEHOLDER_CARDS[i % PLACEHOLDER_CARDS.length], i);
     });
   }, []);
 
-  useEffect(() => {
-    return () => {
-      textures.forEach((t) => t.dispose());
-    };
-  }, [textures]);
+  useEffect(() => () => textures.forEach((t) => t.dispose()), [textures]);
 
   if (!visible || opacity <= 0.01) return null;
 
-  const driftY = (frame / 90) * 0.85;
-  const driftZ = (frame / 90) * 1.15;
-
-  const cols = 3;
-  const rows = 4;
-  const spacingX = 1.52;
-  const spacingY = 1.88;
+  const cols = 4;
+  const rows = 7;
+  const spacingX = 1.48;
+  const spacingY = 1.18;
+  const driftY = (frame / 90) * 0.65;
+  const driftZ = (frame / 90) * 0.45;
 
   return (
-    <group
-      position={[0.12, -0.35 + driftY, -4.4 + driftZ]}
-      rotation={[-0.24, -0.26, 0.08]}
-    >
+    <group position={[0, -0.3 + driftY, -4.6 + driftZ]} rotation={[-0.08, 0, 0]}>
       {Array.from({length: TOTAL_WALL_CARDS}, (_, i) => {
         const col = i % cols;
         const row = Math.floor(i / cols);
-        const x = (col - 1) * spacingX;
-        const y = (1.5 - row) * spacingY;
-        const zOff = ((i % 3) - 1) * 0.24 + Math.sin(frame * 0.04 + i) * 0.08;
+        const nx = (col - (cols - 1) / 2) / ((cols - 1) / 2); // -1..1
+        const ny = ((rows - 1) / 2 - row) / ((rows - 1) / 2); // -1..1
+        const x = (col - (cols - 1) / 2) * spacingX;
+        const y = ((rows - 1) / 2 - row) * spacingY;
+        // Concave cylindrical curve wrapping subtly toward camera on edges.
+        const curveZ = (nx * nx) * 0.72 + (ny * ny) * 0.25;
+        const rotY = -nx * 0.22;
+        const rotX = ny * 0.06;
+        // Outer-edge vignette dimming so center hero elements pop cleanly.
+        const dist = Math.hypot(nx * 0.78, ny * 0.75);
+        const dim = Math.max(0.24, 0.92 - dist * 0.62) * opacity;
+
         return (
-          <group key={i} position={[x, y, zOff]}>
+          <group key={i} position={[x, y, curveZ]} rotation={[rotX, rotY, 0]}>
             <mesh>
-              <boxGeometry args={[1.28, 1.58, 0.04]} />
-              <meshStandardMaterial color="#1A1B20" roughness={0.6} metalness={0.25} />
+              <boxGeometry args={[1.32, 1.02, 0.04]} />
+              <meshStandardMaterial color="#14161D" roughness={0.7} metalness={0.1} />
             </mesh>
-            <mesh position={[0, 0, 0.022]}>
-              <planeGeometry args={[1.24, 1.54]} />
-              <meshBasicMaterial
-                map={textures[i]}
+            <mesh position={[0, 0, 0.028]}>
+              <planeGeometry args={[1.28, 0.98]} />
+              <meshStandardMaterial
+                color="#000000"
+                emissive="#FFFFFF"
+                emissiveMap={textures[i]}
+                emissiveIntensity={dim}
+                roughness={1}
+                metalness={0}
                 transparent
                 opacity={opacity}
+                side={THREE.FrontSide}
               />
             </mesh>
           </group>
@@ -245,390 +501,246 @@ export const StillsWall: React.FC<StillsWallProps> = ({frame, opacity, visible})
   );
 };
 
-interface InsightsCardProps {
-  progress: number; // 0..1 curve & counter rise
-  enterY: number;
-  tiltX: number;
-  tiltY: number;
-  visible: boolean;
-  scale?: number;
-  /** Returns leading world point of spline curve so Mascot can ride it cleanly. */
-  curvePoints: THREE.CatmullRomCurve3;
+/** Exact card local coordinates for the 2x3 thumbnail grid slots inside AnimeStudioCard. */
+export const STUDIO_CARD_W = 2.74;
+export const STUDIO_CARD_H = 2.02;
+
+export function getStudioSlotLocalPos(slotIdx: number): [number, number, number] {
+  const col = slotIdx % 3;
+  const row = Math.floor(slotIdx / 3);
+  const x = (col - 1) * 0.80;
+  const y = row === 0 ? -0.14 : -0.68;
+  return [x, y, 0.08];
 }
 
-export function buildInsightsCurve(): THREE.CatmullRomCurve3 {
-  return new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-1.05, -0.58, 0.26),
-    new THREE.Vector3(-0.55, -0.44, 0.29),
-    new THREE.Vector3(-0.08, -0.10, 0.34),
-    new THREE.Vector3(0.36, 0.42, 0.38),
-    new THREE.Vector3(0.72, 1.12, 0.42),
-    new THREE.Vector3(0.96, 1.82, 0.46), // Shoots clearly past card upper border!
-  ]);
+interface AnimeStudioCardProps {
+  position: [number, number, number];
+  rotation: [number, number, number];
+  scale?: number;
+  visible: boolean;
+  /** Array of 6 booleans indicating which slots have been snapped full. */
+  filledSlots: boolean[];
 }
 
 /**
- * Beat 2: Sleek dark 3D glass Insights card with fast-climbing illustrative counter
- * and a thick glowing 3D spline curve shooting past its upper border.
+ * Beat 1: Dark `Anime Studio` feed/channel card rising above the bar with 6 empty dark slots
+ * that visually fill up as the hero penguin tosses tiles 1–5 and carries tile 6 overhead!
  */
-export const InsightsCard: React.FC<InsightsCardProps> = ({
-  progress,
-  enterY,
-  tiltX,
-  tiltY,
-  visible,
+export const AnimeStudioCard: React.FC<AnimeStudioCardProps> = ({
+  position,
+  rotation,
   scale = 1,
-  curvePoints,
+  visible,
+  filledSlots,
 }) => {
+  const tileTextures = useMemo(
+    () => Array.from({length: 6}, (_, i) => createTileTexture(PLACEHOLDER_CARDS[i], i)),
+    [],
+  );
+
   const {canvas, tex} = useMemo(() => {
     const c = document.createElement('canvas');
-    c.width = 768;
-    c.height = 680;
+    c.width = 880;
+    c.height = 650;
+    const ctx = c.getContext('2d')!;
+    // Sleek dark channel card backing
+    drawRoundRect(ctx, 6, 6, c.width - 12, c.height - 12, 34);
+    const bg = ctx.createLinearGradient(0, 0, 0, c.height);
+    bg.addColorStop(0, '#22242C');
+    bg.addColorStop(1, '#14151A');
+    ctx.fillStyle = bg;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Mini banner strip at top
+    ctx.save();
+    drawRoundRect(ctx, 20, 20, c.width - 40, 96, 20);
+    ctx.clip();
+    const banner = ctx.createLinearGradient(20, 20, c.width - 20, 116);
+    banner.addColorStop(0, '#1E3A8A');
+    banner.addColorStop(0.5, '#6D28D9');
+    banner.addColorStop(1, '#F59E0B');
+    ctx.fillStyle = banner;
+    ctx.fillRect(20, 20, c.width - 40, 96);
+    ctx.restore();
+
+    // Avatar circle + studio title + Subscribe button
+    ctx.beginPath();
+    ctx.arc(82, 168, 38, 0, Math.PI * 2);
+    ctx.fillStyle = '#F59E0B';
+    ctx.fill();
+    ctx.font = '800 32px Figtree, Inter, sans-serif';
+    ctx.fillStyle = '#141418';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('A', 82, 169);
+
+    ctx.textAlign = 'left';
+    ctx.font = '800 34px Figtree, Inter, sans-serif';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText('Anime Studio', 138, 154);
+    ctx.font = '600 20px Figtree, Inter, sans-serif';
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.fillText('@rishika_ai_studio · 412K subscribers', 138, 188);
+
+    // Subscribe pill
+    drawRoundRect(ctx, c.width - 172, 144, 138, 48, 24);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    ctx.font = '700 20px Figtree, Inter, sans-serif';
+    ctx.fillStyle = '#121215';
+    ctx.textAlign = 'center';
+    ctx.fillText('Subscribe', c.width - 103, 169);
+
+    // Tabs row
+    ctx.textAlign = 'left';
+    ctx.font = '700 20px Figtree, Inter, sans-serif';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText('Videos', 42, 238);
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    ctx.fillText('Shorts', 132, 238);
+    ctx.fillText('Workflows', 222, 238);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(42, 256, 66, 3);
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    ctx.fillRect(28, 260, c.width - 56, 2);
+
+    // 6 empty dark rounded thumbnail slot frames (matching getStudioSlotLocalPos)
+    const slotW = 242;
+    const slotH = 152;
+    for (let r = 0; r < 2; r++) {
+      for (let col = 0; col < 3; col++) {
+        const sx = 46 + col * 268;
+        const sy = 294 + r * 174;
+        drawRoundRect(ctx, sx, sy, slotW, slotH, 16);
+        ctx.fillStyle = '#0D0E13';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.10)';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+      }
+    }
+
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 4;
     return {canvas: c, tex: t};
   }, []);
 
-  const tubeGeo = useMemo(() => {
-    return new THREE.TubeGeometry(curvePoints, 72, 0.056, 12, false);
-  }, [curvePoints]);
-
-  const glowTubeGeo = useMemo(() => {
-    return new THREE.TubeGeometry(curvePoints, 72, 0.105, 10, false);
-  }, [curvePoints]);
-
   useEffect(() => {
     return () => {
       tex.dispose();
-      tubeGeo.dispose();
-      glowTubeGeo.dispose();
+      tileTextures.forEach((t) => t.dispose());
     };
-  }, [tex, tubeGeo, glowTubeGeo]);
-
-  // Progressive curve reveal using setDrawRange (fast & deterministic on Swangle).
-  const clampedP = clamp01(progress);
-  const drawRatio = easeInOutCubic(clampedP);
-  const totalTubeIdx = tubeGeo.index ? tubeGeo.index.count : 0;
-  tubeGeo.setDrawRange(0, Math.floor(totalTubeIdx * drawRatio / 3) * 3);
-  const totalGlowIdx = glowTubeGeo.index ? glowTubeGeo.index.count : 0;
-  glowTubeGeo.setDrawRange(0, Math.floor(totalGlowIdx * drawRatio / 3) * 3);
-
-  const tipPt = curvePoints.getPointAt(Math.max(0.001, Math.min(0.999, drawRatio)));
-
-  // Repaint Insights card canvas face.
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const W = canvas.width;
-    const H = canvas.height;
-    ctx.clearRect(0, 0, W, H);
-
-    // Frosted dark glass slab.
-    drawRoundRect(ctx, 8, 8, W - 16, H - 16, 42);
-    const bg = ctx.createLinearGradient(0, 0, 0, H);
-    bg.addColorStop(0, 'rgba(30, 34, 46, 0.92)');
-    bg.addColorStop(1, 'rgba(18, 19, 24, 0.95)');
-    ctx.fillStyle = bg;
-    ctx.fill();
-
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
-    ctx.stroke();
-
-    // Header row.
-    ctx.font = '800 28px Figtree, Inter, sans-serif';
-    ctx.fillStyle = '#FFFFFF';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('Insights', 48, 66);
-
-    ctx.font = '600 20px Figtree, Inter, sans-serif';
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.48)';
-    ctx.fillText('Illustrative reach · 28d', 48, 102);
-
-    // Growth pill top-right.
-    const pct = Math.round(120 + easeOutCubic(clampedP) * 1720);
-    const pillTxt = `+${pct.toLocaleString()}% ↑`;
-    ctx.font = '800 24px Figtree, Inter, sans-serif';
-    const pw = ctx.measureText(pillTxt).width;
-    drawRoundRect(ctx, W - pw - 86, 48, pw + 40, 46, 23);
-    ctx.fillStyle = 'rgba(242, 159, 36, 0.18)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(242, 159, 36, 0.52)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.fillStyle = HOOK_COLORS.amberBright;
-    ctx.fillText(pillTxt, W - pw - 66, 72);
-
-    // Climbing illustrative counter.
-    const viewsM = lerp(0.014, 2.4, easeOutCubic(clampedP));
-    const displayViews =
-      viewsM < 1.0 ? `${Math.round(viewsM * 1000)}K` : `${viewsM.toFixed(2)}M`;
-
-    ctx.font = '800 108px Figtree, Inter, sans-serif';
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillText(displayViews, 44, 198);
-
-    ctx.font = '700 26px Figtree, Inter, sans-serif';
-    ctx.fillStyle = HOOK_COLORS.cyanGlow;
-    ctx.fillText('VIEWS', 48, 266);
-
-    // Subtle chart gridlines.
-    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-    ctx.lineWidth = 2;
-    for (let g = 0; g < 4; g++) {
-      const gy = 335 + g * 80;
-      ctx.beginPath();
-      ctx.moveTo(48, gy);
-      ctx.lineTo(W - 48, gy);
-      ctx.stroke();
-    }
-
-    // Bottom metric row.
-    const metrics = [
-      {label: 'SHARES', val: `${Math.round(2.4 + clampedP * 84)}K`},
-      {label: 'SAVES', val: `${Math.round(4.1 + clampedP * 118)}K`},
-      {label: 'AVG WATCH', val: `${Math.round(62 + clampedP * 32)}%`},
-    ];
-    metrics.forEach((m, idx) => {
-      const mx = 52 + idx * 238;
-      ctx.font = '700 17px Figtree, Inter, sans-serif';
-      ctx.fillStyle = 'rgba(255,255,255,0.42)';
-      ctx.fillText(m.label, mx, 608);
-      ctx.font = '800 28px Figtree, Inter, sans-serif';
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillText(m.val, mx, 638);
-    });
-
-    tex.needsUpdate = true;
-  }
+  }, [tex, tileTextures, canvas]);
 
   if (!visible) return null;
 
   return (
-    <group
-      position={[0, enterY, 0]}
-      rotation={[tiltX, tiltY, 0]}
-      scale={[scale, scale, scale]}
-    >
-      {/* Glass backing body */}
+    <group position={position} rotation={rotation} scale={[scale, scale, scale]}>
+      {/* Solid backing slab */}
       <mesh>
-        <boxGeometry args={[2.76, 2.44, 0.14]} />
+        <boxGeometry args={[STUDIO_CARD_W, STUDIO_CARD_H, 0.08]} />
+        <meshStandardMaterial color="#161820" roughness={0.55} metalness={0.22} />
+      </mesh>
+      {/* Front face clearly offset (+0.056) to avoid any Z-fighting */}
+      <mesh position={[0, 0, 0.056]}>
+        <planeGeometry args={[STUDIO_CARD_W - 0.02, STUDIO_CARD_H - 0.02]} />
         <meshStandardMaterial
-          color="#161922"
-          roughness={0.28}
-          metalness={0.55}
+          color="#000000"
+          emissive="#FFFFFF"
+          emissiveMap={tex}
+          emissiveIntensity={1.0}
+          roughness={1}
+          metalness={0}
           transparent
-          opacity={0.86}
+          side={THREE.FrontSide}
         />
       </mesh>
-      {/* Front UI face */}
-      <mesh position={[0, 0, 0.075]}>
-        <planeGeometry args={[2.72, 2.40]} />
-        <meshBasicMaterial map={tex} transparent />
-      </mesh>
-      {/* Glowing soft outer halo spline */}
-      {drawRatio > 0.02 && (
-        <mesh geometry={glowTubeGeo}>
-          <meshBasicMaterial
-            color={HOOK_COLORS.amber}
-            transparent
-            opacity={0.26}
-            depthWrite={false}
-          />
-        </mesh>
-      )}
-      {/* Crisp thick glowing 3D spline curve shooting upward past top border */}
-      {drawRatio > 0.02 && (
-        <mesh geometry={tubeGeo}>
-          <meshStandardMaterial
-            color={HOOK_COLORS.amberBright}
-            emissive={HOOK_COLORS.amber}
-            emissiveIntensity={1.65}
-            roughness={0.2}
-            metalness={0.15}
-          />
-        </mesh>
-      )}
-      {/* Glowing tip orb riding the leading head of the curve */}
-      {drawRatio > 0.04 && (
-        <mesh position={[tipPt.x, tipPt.y, tipPt.z]}>
-          <sphereGeometry args={[0.105, 16, 12]} />
-          <meshBasicMaterial color="#FFFFFF" />
-        </mesh>
-      )}
+      {/* Filled thumbnail tiles snapped into each slot */}
+      {filledSlots.map((filled, idx) => {
+        if (!filled) return null;
+        const sp = getStudioSlotLocalPos(idx);
+        return (
+          <mesh key={idx} position={[sp[0], sp[1], sp[2]]}>
+            <planeGeometry args={[0.72, 0.45]} />
+            <meshStandardMaterial
+              color="#000000"
+              emissive="#FFFFFF"
+              emissiveMap={tileTextures[idx]}
+              emissiveIntensity={1.0}
+              roughness={1}
+              metalness={0}
+              side={THREE.FrontSide}
+            />
+          </mesh>
+        );
+      })}
     </group>
   );
 };
 
-interface TutorialLockCardsProps {
-  frame: number;
-  startFrame: number;
+export interface FlyingTileState {
+  idx: number;
+  position: [number, number, number];
+  rotation: [number, number, number];
+  scale: number;
   visible: boolean;
-  scale?: number;
-}
-
-const TUTORIAL_TITLES = [
-  'AI ANIME IN 5 MIN',
-  'FULL WORKFLOW',
-  'VIRAL SECRET',
-  'FREE TOOL?',
-  'CHARACTER LOCK',
-  'CLEAN STYLE',
-];
-
-function createTutorialFrontTexture(title: string, idx: number): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 400;
-  c.height = 240;
-  const ctx = c.getContext('2d')!;
-  const grad = ctx.createLinearGradient(0, 0, 400, 240);
-  grad.addColorStop(0, idx % 2 === 0 ? '#1E293B' : '#272038');
-  grad.addColorStop(1, '#121318');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 400, 240);
-
-  drawRoundRect(ctx, 8, 8, 384, 224, 22);
-  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-  ctx.lineWidth = 3;
-  ctx.stroke();
-
-  // Play circle.
-  ctx.beginPath();
-  ctx.arc(200, 96, 32, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(242, 159, 36, 0.9)';
-  ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(192, 82);
-  ctx.lineTo(216, 96);
-  ctx.lineTo(192, 110);
-  ctx.closePath();
-  ctx.fillStyle = '#121212';
-  ctx.fill();
-
-  ctx.font = '800 24px Figtree, Inter, sans-serif';
-  ctx.fillStyle = '#FFFFFF';
-  ctx.textAlign = 'center';
-  ctx.fillText(title, 200, 178);
-
-  ctx.font = '600 16px Figtree, Inter, sans-serif';
-  ctx.fillStyle = 'rgba(255,255,255,0.55)';
-  ctx.fillText('TUTORIAL · 12:40', 200, 206);
-
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-function createLockedBackTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 400;
-  c.height = 240;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#141113';
-  ctx.fillRect(0, 0, 400, 240);
-
-  drawRoundRect(ctx, 8, 8, 384, 224, 22);
-  ctx.strokeStyle = 'rgba(239, 68, 68, 0.58)';
-  ctx.lineWidth = 4;
-  ctx.stroke();
-
-  // Soft red warning halo behind lock.
-  const halo = ctx.createRadialGradient(200, 95, 6, 200, 95, 68);
-  halo.addColorStop(0, 'rgba(239, 68, 68, 0.35)');
-  halo.addColorStop(1, 'rgba(239, 68, 68, 0)');
-  ctx.fillStyle = halo;
-  ctx.fillRect(120, 20, 160, 150);
-
-  // Crisp red padlock icon.
-  ctx.strokeStyle = HOOK_COLORS.crimsonLock;
-  ctx.lineWidth = 8;
-  ctx.beginPath();
-  ctx.arc(200, 78, 18, Math.PI, 0, false);
-  ctx.stroke();
-  drawRoundRect(ctx, 172, 82, 56, 44, 10);
-  ctx.fillStyle = HOOK_COLORS.crimsonLock;
-  ctx.fill();
-  ctx.fillStyle = '#141113';
-  ctx.beginPath();
-  ctx.arc(200, 101, 6, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillRect(197, 105, 6, 11);
-
-  ctx.font = '800 24px Figtree, Inter, sans-serif';
-  ctx.fillStyle = '#FFFFFF';
-  ctx.textAlign = 'center';
-  ctx.fillText('Video unavailable', 200, 168);
-
-  ctx.font = '600 15px Figtree, Inter, sans-serif';
-  ctx.fillStyle = 'rgba(239, 68, 68, 0.85)';
-  ctx.fillText('LOCKED · PRIVATE', 200, 198);
-
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
 }
 
 /**
- * Beat 3: Six floating background tutorial cards flipping in 3D space
- * into darkened locked "Video unavailable" cards with red lock icons.
+ * Glowing flying/carried thumbnail tiles for Beat 1's toss-and-carry choreography.
  */
-export const TutorialLockCards: React.FC<TutorialLockCardsProps> = ({
-  frame,
-  startFrame,
-  visible,
-  scale = 1,
-}) => {
-  const fronts = useMemo(
-    () => TUTORIAL_TITLES.map((t, i) => createTutorialFrontTexture(t, i)),
+export const FlyingTiles: React.FC<{tiles: FlyingTileState[]}> = ({tiles}) => {
+  const textures = useMemo(
+    () => Array.from({length: 6}, (_, i) => createTileTexture(PLACEHOLDER_CARDS[i], i)),
     [],
   );
-  const backTex = useMemo(() => createLockedBackTexture(), []);
-
-  useEffect(() => {
-    return () => {
-      fronts.forEach((f) => f.dispose());
-      backTex.dispose();
-    };
-  }, [fronts, backTex]);
-
-  if (!visible) return null;
-
-  const slots: Array<{pos: [number, number, number]; tiltZ: number}> = [
-    {pos: [-1.05, 1.05, -2.0], tiltZ: -0.06},
-    {pos: [0.02, 1.25, -2.35], tiltZ: 0.03},
-    {pos: [1.08, 1.02, -1.95], tiltZ: 0.07},
-    {pos: [-1.02, -0.02, -1.75], tiltZ: 0.04},
-    {pos: [0.02, 0.14, -2.05], tiltZ: -0.02},
-    {pos: [1.06, -0.04, -1.7], tiltZ: -0.05},
-  ];
+  useEffect(() => () => textures.forEach((t) => t.dispose()), [textures]);
 
   return (
-    <group scale={[scale, scale, scale]}>
-      {slots.map((slot, i) => {
-        const delay = startFrame + 10 + i * 4;
-        const flipP = easeInOutCubic(clamp01((frame - delay) / 14));
-        const rotY = flipP * Math.PI;
-        const floatY = Math.sin(frame * 0.06 + i * 1.1) * 0.045;
+    <group>
+      {tiles.map((t) => {
+        if (!t.visible) return null;
         return (
           <group
-            key={i}
-            position={[slot.pos[0], slot.pos[1] + floatY, slot.pos[2]]}
-            rotation={[0.04, rotY, slot.tiltZ]}
+            key={t.idx}
+            position={t.position}
+            rotation={t.rotation}
+            scale={[t.scale, t.scale, t.scale]}
           >
-            {/* Thin dark slate slab */}
             <mesh>
-              <boxGeometry args={[1.18, 0.72, 0.04]} />
-              <meshStandardMaterial color="#18181B" roughness={0.6} metalness={0.3} />
+              <boxGeometry args={[0.74, 0.47, 0.032]} />
+              <meshStandardMaterial
+                color="#1E2028"
+                emissive={HOOK_COLORS.amber}
+                emissiveIntensity={0.22}
+                roughness={0.45}
+                metalness={0.25}
+              />
             </mesh>
-            {/* Front: tutorial promise */}
-            <mesh position={[0, 0, 0.022]}>
-              <planeGeometry args={[1.15, 0.69]} />
-              <meshBasicMaterial map={fronts[i]} />
+            <mesh position={[0, 0, 0.025]}>
+              <planeGeometry args={[0.72, 0.45]} />
+              <meshStandardMaterial
+                color="#000000"
+                emissive="#FFFFFF"
+                emissiveMap={textures[t.idx]}
+                emissiveIntensity={1.08}
+                roughness={1}
+                metalness={0}
+                side={THREE.FrontSide}
+              />
             </mesh>
-            {/* Back: darkened locked card with red lock icon */}
-            <mesh position={[0, 0, -0.022]} rotation={[0, Math.PI, 0]}>
-              <planeGeometry args={[1.15, 0.69]} />
-              <meshBasicMaterial map={backTex} />
+            <mesh position={[0, 0, -0.025]} rotation={[0, Math.PI, 0]}>
+              <planeGeometry args={[0.72, 0.45]} />
+              <meshStandardMaterial
+                color="#20232D"
+                roughness={0.6}
+                metalness={0.2}
+                side={THREE.FrontSide}
+              />
             </mesh>
           </group>
         );
@@ -637,29 +749,580 @@ export const TutorialLockCards: React.FC<TutorialLockCardsProps> = ({
   );
 };
 
-/** Subtle 3D speed streak ribbons flashing during the Beat 2 -> Beat 3 whip-pan. */
-export const WhipStreaks: React.FC<{intensity: number}> = ({intensity}) => {
-  if (intensity <= 0.01) return null;
-  const rows = [
-    {y: 1.5, z: -0.5, w: 3.8, c: HOOK_COLORS.amber},
-    {y: 0.6, z: 0.2, w: 4.2, c: HOOK_COLORS.figmaBlue},
-    {y: -0.2, z: -0.3, w: 3.6, c: '#FFFFFF'},
-    {y: -1.0, z: 0.4, w: 4.0, c: HOOK_COLORS.amberBright},
-    {y: 1.1, z: 0.5, w: 2.8, c: HOOK_COLORS.cyanGlow},
-  ];
+/**
+ * Beat 2 spline curve kept STRICTLY clamped so tip + hero penguin head stay below y = 460px
+ * and stay clear on the RIGHT side away from the `2.4M` counter in the top-left quadrant.
+ */
+export function buildInsightsCurve(): THREE.CatmullRomCurve3 {
+  return new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-1.12, -0.78, 0.16),
+    new THREE.Vector3(-0.62, -0.68, 0.16),
+    new THREE.Vector3(-0.18, -0.50, 0.17),
+    new THREE.Vector3(0.24, -0.22, 0.18),
+    new THREE.Vector3(0.60, 0.24, 0.19),
+    new THREE.Vector3(0.88, 0.88, 0.20),
+    new THREE.Vector3(1.04, 1.44, 0.21), // Rises cleanly above rim (~1.12) while staying safely below y=460px!
+  ]);
+}
+
+function buildAreaFillGeometry(
+  curve: THREE.CatmullRomCurve3,
+  segments: number,
+  baseY: number,
+): THREE.BufferGeometry {
+  const positions = new Float32Array((segments + 1) * 2 * 3);
+  const uvs = new Float32Array((segments + 1) * 2 * 2);
+  const indices: number[] = [];
+
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    const p = curve.getPointAt(t);
+    const clampedTopY = Math.min(p.y, 1.04); // keep area fill neatly tucked under card rim
+    const vIdx = i * 2;
+    positions[vIdx * 3 + 0] = p.x;
+    positions[vIdx * 3 + 1] = baseY;
+    positions[vIdx * 3 + 2] = p.z - 0.025;
+    positions[(vIdx + 1) * 3 + 0] = p.x;
+    positions[(vIdx + 1) * 3 + 1] = clampedTopY;
+    positions[(vIdx + 1) * 3 + 2] = p.z - 0.025;
+
+    uvs[vIdx * 2 + 0] = t;
+    uvs[vIdx * 2 + 1] = 0;
+    uvs[(vIdx + 1) * 2 + 0] = t;
+    uvs[(vIdx + 1) * 2 + 1] = 1;
+
+    if (i < segments) {
+      const a = vIdx;
+      const b = vIdx + 1;
+      const c = vIdx + 2;
+      const d = vIdx + 3;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+interface InsightsCardProps {
+  progress: number; // 0..1 curve & counter rise
+  position: [number, number, number];
+  rotation: [number, number, number];
+  visible: boolean;
+  scale?: number;
+  curvePoints: THREE.CatmullRomCurve3;
+}
+
+export const INSIGHTS_CARD_W = 2.74;
+export const INSIGHTS_CARD_H = 2.24;
+
+/**
+ * Beat 2: Sleek dark 3D glass `Insights` card:
+ * - Axes 0–3M, dates, gridlines, counter strictly locked in top-left quadrant.
+ * - Sleek thin glowing spline (`TubeGeometry`, radius `0.045`, `#3B82F6`) + vertical area-fill gradient.
+ * - MeshStandardMaterial only.
+ */
+export const InsightsCard: React.FC<InsightsCardProps> = ({
+  progress,
+  position,
+  rotation,
+  visible,
+  scale = 1,
+  curvePoints,
+}) => {
+  const {canvas, tex} = useMemo(() => {
+    const c = document.createElement('canvas');
+    c.width = 768;
+    c.height = 628;
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    return {canvas: c, tex: t};
+  }, []);
+
+  const areaTex = useMemo(() => {
+    const c = document.createElement('canvas');
+    c.width = 8;
+    c.height = 128;
+    const ctx = c.getContext('2d')!;
+    const g = ctx.createLinearGradient(0, 0, 0, 128);
+    g.addColorStop(0, 'rgba(59, 130, 246, 0.50)');
+    g.addColorStop(0.55, 'rgba(56, 189, 248, 0.22)');
+    g.addColorStop(1, 'rgba(59, 130, 246, 0.0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 8, 128);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }, []);
+
+  const tubeGeo = useMemo(() => new THREE.TubeGeometry(curvePoints, 72, 0.045, 12, false), [curvePoints]);
+  const glowTubeGeo = useMemo(() => new THREE.TubeGeometry(curvePoints, 72, 0.088, 10, false), [curvePoints]);
+  const areaGeo = useMemo(() => buildAreaFillGeometry(curvePoints, 64, -0.82), [curvePoints]);
+
+  useEffect(() => {
+    return () => {
+      tex.dispose();
+      areaTex.dispose();
+      tubeGeo.dispose();
+      glowTubeGeo.dispose();
+      areaGeo.dispose();
+    };
+  }, [tex, areaTex, tubeGeo, glowTubeGeo, areaGeo]);
+
+  const drawRatio = easeInOutCubic(clamp01(progress));
+  const totalTubeIdx = tubeGeo.index ? tubeGeo.index.count : 0;
+  tubeGeo.setDrawRange(0, Math.floor((totalTubeIdx * drawRatio) / 3) * 3);
+  const totalGlowIdx = glowTubeGeo.index ? glowTubeGeo.index.count : 0;
+  glowTubeGeo.setDrawRange(0, Math.floor((totalGlowIdx * drawRatio) / 3) * 3);
+  const totalAreaIdx = areaGeo.index ? areaGeo.index.count : 0;
+  areaGeo.setDrawRange(0, Math.floor((totalAreaIdx * drawRatio) / 6) * 6);
+
+  const tipPt = curvePoints.getPointAt(Math.max(0.001, Math.min(0.999, drawRatio)));
+
+  // Paint Insights face (counter strictly in top-left quadrant).
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const W = canvas.width;
+    const H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+
+    drawRoundRect(ctx, 8, 8, W - 16, H - 16, 36);
+    const bg = ctx.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#20242E');
+    bg.addColorStop(1, '#121318');
+    ctx.fillStyle = bg;
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+    ctx.stroke();
+
+    // Header row
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.font = '800 30px Figtree, Inter, sans-serif';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText('Insights', 44, 58);
+
+    ctx.textAlign = 'right';
+    ctx.font = '600 18px Figtree, Inter, sans-serif';
+    ctx.fillStyle = 'rgba(255,255,255,0.48)';
+    ctx.fillText('Last 28 days', 478, 96);
+
+    // Subtle tabs
+    ctx.textAlign = 'left';
+    ctx.font = '700 20px Figtree, Inter, sans-serif';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText('Overview', 44, 96);
+    ctx.fillStyle = 'rgba(255,255,255,0.42)';
+    ctx.fillText('Content', 158, 96);
+    ctx.fillText('Audience', 260, 96);
+    ctx.fillStyle = '#3B82F6';
+    ctx.fillRect(44, 114, 92, 3);
+
+    // Counter strictly locked in top-left quadrant
+    ctx.font = '600 20px Figtree, Inter, sans-serif';
+    ctx.fillStyle = 'rgba(255,255,255,0.52)';
+    ctx.fillText('Views', 44, 152);
+
+    const viewsM = lerp(0, 2.4, easeOutCubic(clamp01(progress)));
+    const displayViews =
+      viewsM < 0.01 ? '0' : viewsM < 1.0 ? `${Math.round(viewsM * 1000)}K` : `${viewsM.toFixed(1)}M`;
+
+    ctx.font = '800 84px Figtree, Inter, sans-serif';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(displayViews, 42, 212);
+
+    // Small growth badge next to counter
+    if (progress > 0.05) {
+      const vw = ctx.measureText(displayViews).width;
+      const pct = Math.round(easeOutCubic(clamp01(progress)) * 1840);
+      drawRoundRect(ctx, 56 + vw, 190, 118, 42, 21);
+      ctx.fillStyle = 'rgba(59, 130, 246, 0.20)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.font = '800 20px Figtree, Inter, sans-serif';
+      ctx.fillStyle = '#38BDF8';
+      ctx.textAlign = 'center';
+      ctx.fillText(`+${pct}% ↑`, 56 + vw + 59, 212);
+    }
+
+    // Horizontal gridlines & Y-axis labels (0–3M)
+    const yLabels = ['3M', '2M', '1M', '0'];
+    ctx.font = '600 18px Figtree, Inter, sans-serif';
+    yLabels.forEach((lbl, idx) => {
+      const gy = 300 + idx * 80;
+      ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(44, gy);
+      ctx.lineTo(W - 88, gy);
+      ctx.stroke();
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = 'rgba(255,255,255,0.48)';
+      ctx.fillText(lbl, W - 74, gy + 1);
+    });
+
+    // Bottom X-axis date ticks
+    const dates = ['Nov 22', 'Nov 29', 'Dec 6', 'Dec 13', 'Dec 19'];
+    ctx.textAlign = 'center';
+    dates.forEach((d, idx) => {
+      const dx = 72 + idx * 144;
+      ctx.fillStyle = 'rgba(255,255,255,0.46)';
+      ctx.fillText(d, dx, 576);
+    });
+
+    tex.needsUpdate = true;
+  }
+
+  if (!visible) return null;
+
   return (
-    <group>
-      {rows.map((r, i) => (
-        <mesh key={i} position={[0, r.y, r.z]}>
-          <boxGeometry args={[r.w * intensity, 0.022, 0.015]} />
-          <meshBasicMaterial
-            color={r.c}
+    <group position={position} rotation={rotation} scale={[scale, scale, scale]}>
+      {/* Dark glass backing slab */}
+      <mesh>
+        <boxGeometry args={[INSIGHTS_CARD_W, INSIGHTS_CARD_H, 0.12]} />
+        <meshStandardMaterial color="#151821" roughness={0.38} metalness={0.35} />
+      </mesh>
+      {/* Front UI face safely offset (+0.078) */}
+      <mesh position={[0, 0, 0.078]}>
+        <planeGeometry args={[INSIGHTS_CARD_W - 0.02, INSIGHTS_CARD_H - 0.02]} />
+        <meshStandardMaterial
+          color="#000000"
+          emissive="#FFFFFF"
+          emissiveMap={tex}
+          emissiveIntensity={1.0}
+          roughness={1}
+          metalness={0}
+          transparent
+          side={THREE.FrontSide}
+        />
+      </mesh>
+      {/* Translucent vertical area-fill gradient under curve */}
+      {drawRatio > 0.02 && (
+        <mesh geometry={areaGeo}>
+          <meshStandardMaterial
+            color="#000000"
+            emissive="#FFFFFF"
+            emissiveMap={areaTex}
+            emissiveIntensity={0.85}
+            map={areaTex}
             transparent
-            opacity={0.48 * intensity}
+            opacity={0.78}
+            roughness={1}
+            metalness={0}
+            side={THREE.DoubleSide}
             depthWrite={false}
           />
         </mesh>
-      ))}
+      )}
+      {/* Soft electric-blue outer glow tube */}
+      {drawRatio > 0.02 && (
+        <mesh geometry={glowTubeGeo}>
+          <meshStandardMaterial
+            color={HOOK_COLORS.splineBlue}
+            emissive={HOOK_COLORS.cyanGlow}
+            emissiveIntensity={0.85}
+            roughness={0.45}
+            metalness={0.1}
+            transparent
+            opacity={0.18}
+            depthWrite={false}
+          />
+        </mesh>
+      )}
+      {/* Crisp sleek thin glowing spline tube (radius 0.045) */}
+      {drawRatio > 0.02 && (
+        <mesh geometry={tubeGeo}>
+          <meshStandardMaterial
+            color="#DBEAFE"
+            emissive={HOOK_COLORS.splineBlue}
+            emissiveIntensity={1.6}
+            roughness={0.22}
+            metalness={0.15}
+          />
+        </mesh>
+      )}
+      {/* Crisp glowing spline tip cap */}
+      {drawRatio > 0.04 && (
+        <mesh position={[tipPt.x, tipPt.y, tipPt.z]}>
+          <sphereGeometry args={[0.068, 14, 12]} />
+          <meshStandardMaterial
+            color="#FFFFFF"
+            emissive={HOOK_COLORS.cyanGlow}
+            emissiveIntensity={1.8}
+            roughness={0.15}
+            metalness={0.1}
+          />
+        </mesh>
+      )}
+    </group>
+  );
+};
+
+const HERO_TUTORIAL_META = [
+  {title: 'AI Anime in 5 Min', sub: 'Complete Guide · 18:20', bgA: '#1E3A8A', bgB: '#4C1D95'},
+  {title: 'Viral Anime Workflow', sub: 'Full Breakdown · 14:05', bgA: '#0F766E', bgB: '#1E293B'},
+  {title: 'Make AI Anime Fast', sub: 'Secret Method · 11:48', bgA: '#4338CA', bgB: '#7E22CE'},
+];
+
+function createTutorialFrontTexture(title: string, sub: string, bgA: string, bgB: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 640;
+  c.height = 410;
+  const ctx = c.getContext('2d')!;
+  drawRoundRect(ctx, 6, 6, 628, 398, 28);
+  const g = ctx.createLinearGradient(0, 0, 640, 410);
+  g.addColorStop(0, bgA);
+  g.addColorStop(1, bgB);
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  // Play button in center
+  drawRoundRect(ctx, 266, 134, 108, 76, 20);
+  ctx.fillStyle = '#EF4444';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(308, 154);
+  ctx.lineTo(338, 172);
+  ctx.lineTo(308, 190);
+  ctx.closePath();
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
+
+  // Title bottom strip
+  const bot = ctx.createLinearGradient(0, 260, 0, 410);
+  bot.addColorStop(0, 'rgba(12,13,18,0)');
+  bot.addColorStop(1, 'rgba(12,13,18,0.92)');
+  ctx.fillStyle = bot;
+  ctx.fillRect(6, 260, 628, 144);
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.font = '800 38px Figtree, Inter, sans-serif';
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText(title, 36, 326);
+  ctx.font = '600 22px Figtree, Inter, sans-serif';
+  ctx.fillStyle = 'rgba(255,255,255,0.68)';
+  ctx.fillText(sub, 36, 368);
+
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+function createLockedHeroTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 640;
+  c.height = 410;
+  const ctx = c.getContext('2d')!;
+  drawRoundRect(ctx, 6, 6, 628, 398, 28);
+  ctx.fillStyle = '#121216';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  // Crisp white padlock icon
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 11;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(320, 96, 24, Math.PI, 0, false);
+  ctx.stroke();
+  drawRoundRect(ctx, 280, 102, 80, 60, 14);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
+  ctx.fillStyle = '#121216';
+  ctx.beginPath();
+  ctx.arc(320, 128, 8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillRect(316, 134, 8, 14);
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '800 38px Figtree, Inter, sans-serif';
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText('Video unavailable', 320, 214);
+
+  ctx.font = '600 24px Figtree, Inter, sans-serif';
+  ctx.fillStyle = 'rgba(255,255,255,0.58)';
+  ctx.fillText('This video is private', 320, 260);
+
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+function createDimLockedBgTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 170;
+  const ctx = c.getContext('2d')!;
+  drawRoundRect(ctx, 4, 4, 248, 162, 16);
+  ctx.fillStyle = '#18181D';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  // Softly dimmed padlock silhouette
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.arc(128, 68, 14, Math.PI, 0, false);
+  ctx.stroke();
+  drawRoundRect(ctx, 108, 72, 40, 30, 7);
+  ctx.fillStyle = 'rgba(255,255,255,0.20)';
+  ctx.fill();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+interface Beat3Props {
+  frame: number;
+  visible: boolean;
+  scale?: number;
+  card3PushTiltZ: number;
+  card3DipY: number;
+}
+
+/**
+ * Beat 3: Dim softly blurred locked thumbnail background field + 3 slamming tutorial cards
+ * (164f, 174f, 184f) where card 3 flips cleanly with ZERO Z-fighting into
+ * "Video unavailable — This video is private".
+ */
+export const Beat3Cards: React.FC<Beat3Props> = ({
+  frame,
+  visible,
+  scale = 1,
+  card3PushTiltZ,
+  card3DipY,
+}) => {
+  const fronts = useMemo(
+    () => HERO_TUTORIAL_META.map((m) => createTutorialFrontTexture(m.title, m.sub, m.bgA, m.bgB)),
+    [],
+  );
+  const lockedTex = useMemo(() => createLockedHeroTexture(), []);
+  const dimBgTex = useMemo(() => createDimLockedBgTexture(), []);
+
+  useEffect(() => {
+    return () => {
+      fronts.forEach((t) => t.dispose());
+      lockedTex.dispose();
+      dimBgTex.dispose();
+    };
+  }, [fronts, lockedTex, dimBgTex]);
+
+  if (!visible) return null;
+
+  // Dim blurred background grid of locked thumbnails.
+  const bgOpacity = clamp01((frame - 151) / 8) * 0.56;
+  const cols = 4;
+  const rows = 5;
+
+  // 3 slamming hero tutorial cards (157f, 167f, 177f).
+  const slams = [157, 167, 177];
+  const cardW = 2.66;
+  const cardH = 1.66;
+
+  return (
+    <group scale={[scale, scale, scale]}>
+      {/* Background field of dim locked thumbnails */}
+      <group position={[0, 0.1, -3.9]}>
+        {Array.from({length: cols * rows}, (_, i) => {
+          const col = i % cols;
+          const row = Math.floor(i / cols);
+          const bx = (col - 1.5) * 1.48;
+          const by = (2 - row) * 1.12;
+          return (
+            <mesh key={i} position={[bx, by, (i % 2) * -0.15]}>
+              <planeGeometry args={[1.22, 0.80]} />
+              <meshStandardMaterial
+                color="#000000"
+                emissive="#FFFFFF"
+                emissiveMap={dimBgTex}
+                emissiveIntensity={bgOpacity}
+                roughness={1}
+                metalness={0}
+                transparent
+                opacity={bgOpacity}
+                side={THREE.FrontSide}
+              />
+            </mesh>
+          );
+        })}
+      </group>
+
+      {/* Slamming tutorial cards 1, 2, 3 */}
+      {slams.map((hitF, idx) => {
+        if (frame < hitF - 6) return null;
+        const enterT = clamp01((frame - (hitF - 6)) / 6);
+        // Hide cards 1 & 2 once the next card has slammed past them to keep framing clean.
+        if (idx < 2 && frame >= slams[idx + 1] + 2) return null;
+
+        const slamY = lerp(3.4, 0.50 + card3DipY * (idx === 2 ? 1 : 0), enterT * enterT);
+        const zBase = idx === 2 ? 0.02 : -0.16;
+
+        // Card 3 flips cleanly around Y between 194f and 202f into "Video unavailable".
+        const isCard3 = idx === 2;
+        const flipT = isCard3 ? easeInOutCubic(clamp01((frame - 194) / 8)) : 0;
+        const rotY = flipT * Math.PI;
+        const rotZ = isCard3 ? card3PushTiltZ : idx === 0 ? -0.05 : 0.04;
+
+        // Back-face card uses exact thickness 0.04 with front at +0.025 and back at -0.025 (FrontSide only!).
+        return (
+          <group
+            key={idx}
+            position={[0, slamY, zBase]}
+            rotation={[0.02, rotY, rotZ]}
+          >
+            {/* Thin dark backing box (depth 0.04) */}
+            <mesh>
+              <boxGeometry args={[cardW, cardH, 0.04]} />
+              <meshStandardMaterial color="#15161B" roughness={0.62} metalness={0.22} />
+            </mesh>
+            {/* Front face (+0.025, FrontSide) */}
+            <mesh position={[0, 0, 0.025]}>
+              <planeGeometry args={[cardW - 0.04, cardH - 0.04]} />
+              <meshStandardMaterial
+                color="#000000"
+                emissive="#FFFFFF"
+                emissiveMap={fronts[idx]}
+                emissiveIntensity={1.0}
+                roughness={1}
+                metalness={0}
+                side={THREE.FrontSide}
+              />
+            </mesh>
+            {/* Back face (-0.025, rotated 180deg Y, FrontSide) -> Locked card */}
+            <mesh position={[0, 0, -0.025]} rotation={[0, Math.PI, 0]}>
+              <planeGeometry args={[cardW - 0.04, cardH - 0.04]} />
+              <meshStandardMaterial
+                color="#000000"
+                emissive="#FFFFFF"
+                emissiveMap={lockedTex}
+                emissiveIntensity={1.0}
+                roughness={1}
+                metalness={0}
+                side={THREE.FrontSide}
+              />
+            </mesh>
+          </group>
+        );
+      })}
     </group>
   );
 };

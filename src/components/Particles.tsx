@@ -1,317 +1,656 @@
-import React, {useLayoutEffect, useMemo, useRef} from 'react';
+import React, {useEffect, useLayoutEffect, useMemo, useRef} from 'react';
 import * as THREE from 'three';
 import {HOOK_BEATS, HOOK_COLORS} from '../hookTheme';
 import {clamp01, createSeededRng, easeInOutCubic, easeOutCubic, lerp} from '../utils/prng';
 
-const CONFETTI_COUNT = 220;
-const BURST_PARTICLE_COUNT = 1600;
+const SHARD_COUNT = 120; // Beat 2 perimeter slanted cyan/white spark shards
+const FOOT_SPARK_COUNT = 90; // Beat 2 crisp tiny downward sparks beneath spline-riding hero
+const BURST_SHARD_COUNT = 1100; // Beat 4a tiny crisp radial micro-shards (scale 0.02–0.05)
+const GLOBE_DOT_COUNT = 900; // Beat 4b latitude/longitude surface dots on matte graphite globe
+
+export const GLOBE_CORE_RADIUS = 1.16;
+export const GLOBE_DOT_RADIUS = 1.20;
+export const GLOBE_CENTER_Y = -0.10;
+export const CAROUSEL_RADIUS = 1.44;
 
 interface ParticlesProps {
   frame: number;
+  /** Live world-space position of the hero penguin feet during Beat 2 spline ride. */
+  rocketFeetWorldPos?: [number, number, number] | null;
 }
 
-interface ConfettiSeed {
-  startX: number;
-  startY: number;
-  startZ: number;
-  dirX: number;
-  dirY: number;
-  dirZ: number;
-  spinX: number;
-  spinY: number;
-  spinZ: number;
+interface ShardSeed {
+  x: number;
+  y: number;
+  z: number;
+  speedY: number;
+  speedX: number;
   delay: number;
   len: number;
-  wid: number;
-  colorHex: string;
+  thick: number;
+  color: string;
 }
 
 interface BurstSeed {
-  originX: number;
-  originY: number;
-  originZ: number;
-  burstDirX: number;
-  burstDirY: number;
-  burstDirZ: number;
-  burstSpeed: number;
-  sphereX: number;
-  sphereY: number;
-  sphereZ: number;
-  swirlAxis: number;
-  swirlPhase: number;
+  dirX: number;
+  dirY: number;
+  dirZ: number;
+  speed: number;
+  poolBias: number; // >0 pools thickly along ground plane beneath feet
   size: number;
   elong: number;
-  colorHex: string;
+  color: string;
   spinRate: number;
+  globeX: number;
+  globeY: number;
+  globeZ: number;
+}
+
+interface ToolTileSpec {
+  id: string;
+  label: string;
+  bgA: string;
+  bgB: string;
+  isMystery?: boolean;
+  icon: 'script' | 'scene' | 'voice' | 'edit' | 'fx' | 'mystery';
+}
+
+const TOOL_TILES: ToolTileSpec[] = [
+  // Index 0 sits squarely at front (+Z) when carouselAngle === 0!
+  {id: 'mystery', label: '', bgA: '#111216', bgB: '#0D0E12', isMystery: true, icon: 'mystery'},
+  {id: 'fx', label: 'FX', bgA: '#F59E0B', bgB: '#D97706', icon: 'fx'},
+  {id: 'edit', label: 'Edit', bgA: '#2563EB', bgB: '#1D4ED8', icon: 'edit'},
+  {id: 'voice', label: 'Voice', bgA: '#EC4899', bgB: '#BE185D', icon: 'voice'},
+  {id: 'scene', label: 'Scene', bgA: '#7C3AED', bgB: '#5B21B6', icon: 'scene'},
+  {id: 'script', label: 'Script', bgA: '#EF4444', bgB: '#B91C1C', icon: 'script'},
+];
+
+function drawRoundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+function makeRoundedSquareShape(size: number, r: number): THREE.Shape {
+  const s = new THREE.Shape();
+  const h = size / 2;
+  s.moveTo(-h + r, -h);
+  s.lineTo(h - r, -h);
+  s.quadraticCurveTo(h, -h, h, -h + r);
+  s.lineTo(h, h - r);
+  s.quadraticCurveTo(h, h, h - r, h);
+  s.lineTo(-h + r, h);
+  s.quadraticCurveTo(-h, h, -h, h - r);
+  s.lineTo(-h, -h + r);
+  s.quadraticCurveTo(-h, -h, -h + r, -h);
+  return s;
+}
+
+function createToolTileTexture(spec: ToolTileSpec): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+
+  if (spec.isMystery) {
+    // Empty dark rounded-square mystery slot with crisp white dashed border.
+    ctx.fillStyle = '#0F1014';
+    ctx.fillRect(0, 0, 256, 256);
+    drawRoundRect(ctx, 18, 18, 220, 220, 34);
+    ctx.fillStyle = '#111318';
+    ctx.fill();
+    ctx.save();
+    ctx.setLineDash([20, 14]);
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.90)';
+    ctx.stroke();
+    ctx.restore();
+
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
+  }
+
+  // Glossy vibrant rounded square gradient tile face.
+  const g = ctx.createLinearGradient(0, 0, 256, 256);
+  g.addColorStop(0, spec.bgA);
+  g.addColorStop(1, spec.bgB);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Subtle top glossy highlight arc
+  const gloss = ctx.createLinearGradient(0, 0, 0, 140);
+  gloss.addColorStop(0, 'rgba(255,255,255,0.34)');
+  gloss.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = gloss;
+  ctx.fillRect(0, 0, 256, 130);
+
+  // Crisp white vector icon centered in upper half
+  ctx.save();
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.fillStyle = '#FFFFFF';
+  ctx.lineWidth = 11;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  switch (spec.icon) {
+    case 'script':
+      // Lines / script page
+      drawRoundRect(ctx, 84, 58, 88, 96, 12);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(104, 86);
+      ctx.lineTo(152, 86);
+      ctx.moveTo(104, 110);
+      ctx.lineTo(148, 110);
+      ctx.moveTo(104, 134);
+      ctx.lineTo(132, 134);
+      ctx.stroke();
+      break;
+    case 'scene':
+      // Clapper / frame icon
+      drawRoundRect(ctx, 74, 68, 108, 82, 12);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(74, 96);
+      ctx.lineTo(182, 96);
+      ctx.moveTo(104, 68);
+      ctx.lineTo(94, 96);
+      ctx.moveTo(144, 68);
+      ctx.lineTo(134, 96);
+      ctx.stroke();
+      break;
+    case 'voice':
+      // Microphone capsule
+      drawRoundRect(ctx, 106, 56, 44, 66, 22);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(128, 108, 34, 0.15, Math.PI - 0.15, false);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(128, 142);
+      ctx.lineTo(128, 160);
+      ctx.stroke();
+      break;
+    case 'edit':
+      // Scissors / cut blades
+      ctx.beginPath();
+      ctx.arc(98, 132, 16, 0, Math.PI * 2);
+      ctx.arc(158, 132, 16, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(108, 120);
+      ctx.lineTo(160, 62);
+      ctx.moveTo(148, 120);
+      ctx.lineTo(96, 62);
+      ctx.stroke();
+      break;
+    case 'fx':
+      // Sparkle star
+      ctx.beginPath();
+      ctx.moveTo(128, 56);
+      ctx.lineTo(144, 96);
+      ctx.lineTo(184, 110);
+      ctx.lineTo(144, 124);
+      ctx.lineTo(128, 164);
+      ctx.lineTo(112, 124);
+      ctx.lineTo(72, 110);
+      ctx.lineTo(112, 96);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    default:
+      break;
+  }
+  ctx.restore();
+
+  // Label cleanly anchored in lower third
+  ctx.font = '800 36px Figtree, Inter, sans-serif';
+  ctx.fillStyle = '#FFFFFF';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(spec.label, 128, 206);
+
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
 }
 
 /**
- * 100% deterministic InstancedMesh particle systems (zero Math.random / useFrame):
- *  - Beat 2 (frames 90..165): 220 blue & amber 3D confetti strips streaking toward camera.
- *  - Beat 4 (frames 225..240): 1,600 crisp metallic & amber 3D shards bursting out of the UI
- *    and swirling into a rotating 3D Fibonacci sphere — ending mid-gather on frame 240.
- * Peak active instances on any single frame: 1,600 (strictly under the 1,800 swangle cap).
+ * Deterministic latitude/longitude surface dot positions (~900 dots) on radius `GLOBE_DOT_RADIUS`.
  */
-export const Particles: React.FC<ParticlesProps> = ({frame}) => {
-  const confettiRef = useRef<THREE.InstancedMesh>(null);
+function buildLatLonDots(radius: number, targetCount: number): Array<[number, number, number]> {
+  const pts: Array<[number, number, number]> = [];
+  const rings = 24;
+  for (let r = 1; r < rings; r++) {
+    const phi = (r / rings) * Math.PI; // 0 (north pole) -> PI (south pole)
+    const sinP = Math.sin(phi);
+    const cosP = Math.cos(phi);
+    const circumference = sinP * 2 * Math.PI;
+    const countOnRing = Math.max(8, Math.round((circumference / (2 * Math.PI)) * 56));
+    for (let k = 0; k < countOnRing; k++) {
+      const theta = (k / countOnRing) * Math.PI * 2;
+      pts.push([
+        sinP * Math.cos(theta) * radius,
+        cosP * radius,
+        sinP * Math.sin(theta) * radius,
+      ]);
+    }
+  }
+  // Cap or pad cleanly near targetCount (~900).
+  return pts.slice(0, targetCount);
+}
+
+/**
+ * Compute deterministic carousel rotation angle so the empty dashed mystery slot (index 0)
+ * spins briskly during 238–256f and eases squarely to front (+Z, angle=0) during 256–270f.
+ */
+export function getCarouselAngle(frame: number): number {
+  if (frame < 226) return Math.PI * 1.4;
+  if (frame < 256) {
+    // Smooth lively spin of ~1.1 revolutions approaching the front.
+    const t = clamp01((frame - 226) / 30);
+    return lerp(Math.PI * 1.65, Math.PI * 0.48, easeOutCubic(t));
+  }
+  // Ease squarely onto the empty dashed black mystery tile at angle = 0!
+  const settle = easeInOutCubic(clamp01((frame - 256) / 14));
+  return lerp(Math.PI * 0.48, 0.0, settle);
+}
+
+/**
+ * 100% deterministic InstancedMesh particle systems + Beat 4 Dotted 3D Globe & 6-Tile Carousel:
+ *  - ZERO Math.random(), ZERO useFrame(), ZERO THREE.Clock.
+ *  - MeshStandardMaterial ONLY.
+ *  - ZERO chunky Lego-brick explosions or flat brown sticker circle!
+ */
+export const Particles: React.FC<ParticlesProps> = ({frame, rocketFeetWorldPos = null}) => {
+  const shardRef = useRef<THREE.InstancedMesh>(null);
+  const footSparkRef = useRef<THREE.InstancedMesh>(null);
   const burstRef = useRef<THREE.InstancedMesh>(null);
+  const globeDotsRef = useRef<THREE.InstancedMesh>(null);
   const dummy = useMemo(() => new THREE.Object3D(), []);
 
-  const confettiSeeds = useMemo<ConfettiSeed[]>(() => {
-    const rng = createSeededRng(20261230);
-    const palette = [
-      HOOK_COLORS.figmaBlue,
-      HOOK_COLORS.cyanGlow,
-      HOOK_COLORS.amber,
-      HOOK_COLORS.amberBright,
-      '#FFFFFF',
-    ];
-    return Array.from({length: CONFETTI_COUNT}, (_, i) => {
-      const ang = rng() * Math.PI * 2;
-      const rad = 0.2 + rng() * 0.9;
+  // --- Beat 2 perimeter slanted spark shards (keeping 2.4M counter & digits unobstructed!) ---
+  const shardSeeds = useMemo<ShardSeed[]>(() => {
+    const rng = createSeededRng(20261231);
+    const palette = [HOOK_COLORS.cyanGlow, '#FFFFFF', '#93C5FD', '#E2E8F0'];
+    return Array.from({length: SHARD_COUNT}, (_, i) => {
+      // Push X strictly toward outer perimeter (|x| > 1.25) or high/low bands.
+      const side = rng() < 0.5 ? -1 : 1;
+      const inOuter = rng() < 0.72;
+      const x = inOuter ? side * (1.28 + rng() * 0.95) : (rng() - 0.5) * 3.0;
+      const y = inOuter ? (rng() - 0.5) * 3.6 : (rng() < 0.5 ? 1.55 + rng() * 0.9 : -1.55 - rng() * 0.9);
       return {
-        startX: Math.cos(ang) * rad * 1.1,
-        startY: -0.35 + rng() * 1.1,
-        startZ: -0.8 - rng() * 0.6,
-        dirX: Math.cos(ang) * (1.2 + rng() * 2.2),
-        dirY: Math.sin(ang) * (0.9 + rng() * 1.8) + 0.55,
-        dirZ: 3.8 + rng() * 4.6,
-        spinX: (rng() - 0.5) * 14,
-        spinY: (rng() - 0.5) * 14,
-        spinZ: (rng() - 0.5) * 14,
-        delay: rng() * 34,
+        x,
+        y,
+        z: -0.9 + rng() * 1.4,
+        speedY: 1.8 + rng() * 2.4,
+        speedX: side * (0.25 + rng() * 0.45),
+        delay: rng() * 24,
         len: 0.14 + rng() * 0.24,
-        wid: 0.032 + rng() * 0.036,
-        colorHex: palette[i % palette.length],
+        thick: 0.008 + rng() * 0.008,
+        color: palette[i % palette.length],
       };
     });
   }, []);
 
+  // --- Beat 2 downward foot sparks beneath spline-riding hero ---
+  const footSeeds = useMemo(() => {
+    const rng = createSeededRng(884422);
+    return Array.from({length: FOOT_SPARK_COUNT}, (_, i) => ({
+      offsetX: (rng() - 0.5) * 0.22,
+      spreadX: (rng() - 0.5) * 0.65,
+      spreadZ: (rng() - 0.5) * 0.35,
+      speedY: 1.4 + rng() * 2.2,
+      phase: rng(),
+      size: 0.016 + rng() * 0.022,
+      color: i % 3 === 0 ? '#FFFFFF' : i % 3 === 1 ? HOOK_COLORS.cyanGlow : HOOK_COLORS.splineBlue,
+    }));
+  }, []);
+
+  // --- Beat 4 latitude/longitude surface dots (~900 dots) ---
+  const globeDots = useMemo(() => buildLatLonDots(GLOBE_DOT_RADIUS, GLOBE_DOT_COUNT), []);
+
+  // --- Beat 4a 1,100 tiny crisp micro-shards (scale 0.02–0.05) erupting & pooling on ground ---
   const burstSeeds = useMemo<BurstSeed[]>(() => {
-    const rng = createSeededRng(909042);
-    const palette = [
-      HOOK_COLORS.amber,
-      HOOK_COLORS.amberBright,
-      HOOK_COLORS.metallicLight,
-      HOOK_COLORS.metallicMid,
-      '#464C57',
-      HOOK_COLORS.figmaBlue,
-    ];
-    // Golden-angle Fibonacci sphere coordinates for crisp balanced 3D orb gathering.
-    const goldenAngle = Math.PI * (3 - Math.sqrt(5));
-    return Array.from({length: BURST_PARTICLE_COUNT}, (_, i) => {
-      const t = (i + 0.5) / BURST_PARTICLE_COUNT;
-      const yUnit = 1 - 2 * t;
-      const rUnit = Math.sqrt(Math.max(0, 1 - yUnit * yUnit));
-      const theta = goldenAngle * i;
-      const sphereRadius = 1.05 + (rng() - 0.5) * 0.14;
-
-      // Origin distributed across PromptBox + central card silhouette so UI visibly shatters.
-      const zone = rng();
-      let ox = 0;
-      let oy = 0;
-      let oz = 0;
-      if (zone < 0.35) {
-        // Search / Prompt bar band
-        ox = (rng() - 0.5) * 2.9;
-        oy = -1.28 + (rng() - 0.5) * 0.85;
-        oz = (rng() - 0.5) * 0.25;
-      } else if (zone < 0.72) {
-        // Mid tutorial cards
-        ox = (rng() - 0.5) * 2.6;
-        oy = 0.25 + (rng() - 0.5) * 1.6;
-        oz = -0.5 - rng() * 1.5;
-      } else {
-        // Mascot core silhouette
-        ox = (rng() - 0.5) * 0.75;
-        oy = -0.45 + (rng() - 0.5) * 0.9;
-        oz = 0.1 + (rng() - 0.5) * 0.45;
-      }
-
-      const bLen = Math.hypot(ox, oy, oz) || 1;
-      const randSpreadX = (rng() - 0.5) * 1.5;
-      const randSpreadY = (rng() - 0.5) * 1.5;
-      const randSpreadZ = (rng() - 0.5) * 1.8;
+    const rng = createSeededRng(909095);
+    return Array.from({length: BURST_SHARD_COUNT}, (_, i) => {
+      const ang = rng() * Math.PI * 2;
+      const elev = (rng() - 0.35) * Math.PI * 0.85;
+      const dx = Math.cos(ang) * Math.cos(elev);
+      const dy = Math.sin(elev);
+      const dz = Math.sin(ang) * Math.cos(elev);
 
       const cPick = rng();
-      const colorHex =
-        cPick < 0.34
-          ? HOOK_COLORS.amber
-          : cPick < 0.48
-            ? HOOK_COLORS.amberBright
-            : cPick < 0.78
-              ? HOOK_COLORS.metallicLight
-              : cPick < 0.92
-                ? HOOK_COLORS.metallicMid
-                : palette[5];
+      const color =
+        cPick < 0.44
+          ? '#DCE2EC'
+          : cPick < 0.64
+            ? '#FFFFFF'
+            : cPick < 0.86
+              ? HOOK_COLORS.cyanGlow
+              : '#D97706'; // muted amber accent
 
+      const targetDot = globeDots[i % globeDots.length];
       return {
-        originX: ox,
-        originY: oy,
-        originZ: oz,
-        burstDirX: ox / bLen + randSpreadX,
-        burstDirY: oy / bLen + randSpreadY,
-        burstDirZ: oz / bLen + randSpreadZ,
-        burstSpeed: 1.0 + rng() * 1.9,
-        sphereX: Math.cos(theta) * rUnit * sphereRadius,
-        sphereY: yUnit * sphereRadius + 0.05,
-        sphereZ: Math.sin(theta) * rUnit * sphereRadius,
-        swirlAxis: (rng() - 0.5) * 0.6,
-        swirlPhase: rng() * Math.PI * 2,
-        size: 0.032 + rng() * 0.044,
-        elong: 0.7 + rng() * 1.6,
-        colorHex,
-        spinRate: 4 + rng() * 10,
+        dirX: dx,
+        dirY: dy,
+        dirZ: dz,
+        speed: 1.05 + rng() * 1.95,
+        poolBias: rng() < 0.36 ? 1.0 : 0.0,
+        size: 0.015 + rng() * 0.019, // ultra-crisp fine micro-shards!
+        elong: 1.8 + rng() * 1.9,
+        color,
+        spinRate: 5 + rng() * 12,
+        globeX: targetDot[0],
+        globeY: targetDot[1] + GLOBE_CENTER_Y,
+        globeZ: targetDot[2],
       };
     });
+  }, [globeDots]);
+
+  // Glossy bevel-rounded square tile geometry & textures
+  const {tileGeo, tileFaceGeo, tileTextures} = useMemo(() => {
+    const size = 0.76;
+    const shape = makeRoundedSquareShape(size, 0.13);
+    const geo = new THREE.ExtrudeGeometry(shape, {
+      depth: 0.10,
+      bevelEnabled: true,
+      bevelThickness: 0.028,
+      bevelSize: 0.022,
+      bevelSegments: 3,
+      curveSegments: 10,
+    });
+    geo.center();
+
+    // Front face plane strictly proud of bevel front (+0.078 vs slab front +0.078 -> place at +0.088)
+    const face = new THREE.PlaneGeometry(size - 0.05, size - 0.05);
+    const textures = TOOL_TILES.map((t) => createToolTileTexture(t));
+    return {tileGeo: geo, tileFaceGeo: face, tileTextures: textures};
   }, []);
 
-  const showConfetti = frame >= HOOK_BEATS.beat2Start + 4 && frame < HOOK_BEATS.beat3Start + 6;
-  const showBurst = frame >= HOOK_BEATS.beat4Start - 1;
+  useEffect(() => {
+    return () => {
+      tileGeo.dispose();
+      tileFaceGeo.dispose();
+      tileTextures.forEach((t) => t.dispose());
+    };
+  }, [tileGeo, tileFaceGeo, tileTextures]);
 
-  // Initialize instance colors once after refs mount.
+  // Initialize instance colors once.
   useLayoutEffect(() => {
     const tmp = new THREE.Color();
-    if (confettiRef.current) {
-      for (let i = 0; i < CONFETTI_COUNT; i++) {
-        tmp.set(confettiSeeds[i].colorHex);
-        confettiRef.current.setColorAt(i, tmp);
-      }
-      if (confettiRef.current.instanceColor) {
-        confettiRef.current.instanceColor.needsUpdate = true;
-      }
+    if (shardRef.current) {
+      shardSeeds.forEach((s, i) => {
+        tmp.set(s.color);
+        shardRef.current!.setColorAt(i, tmp);
+      });
+      if (shardRef.current.instanceColor) shardRef.current.instanceColor.needsUpdate = true;
+    }
+    if (footSparkRef.current) {
+      footSeeds.forEach((s, i) => {
+        tmp.set(s.color);
+        footSparkRef.current!.setColorAt(i, tmp);
+      });
+      if (footSparkRef.current.instanceColor) footSparkRef.current.instanceColor.needsUpdate = true;
     }
     if (burstRef.current) {
-      for (let i = 0; i < BURST_PARTICLE_COUNT; i++) {
-        tmp.set(burstSeeds[i].colorHex);
-        burstRef.current.setColorAt(i, tmp);
-      }
-      if (burstRef.current.instanceColor) {
-        burstRef.current.instanceColor.needsUpdate = true;
-      }
+      burstSeeds.forEach((s, i) => {
+        tmp.set(s.color);
+        burstRef.current!.setColorAt(i, tmp);
+      });
+      if (burstRef.current.instanceColor) burstRef.current.instanceColor.needsUpdate = true;
     }
-  }, [confettiSeeds, burstSeeds]);
+    if (globeDotsRef.current) {
+      globeDots.forEach((_, i) => {
+        const shade = i % 5 === 0 ? '#E2E8F0' : i % 2 === 0 ? '#B5BDC9' : '#8C96A6';
+        tmp.set(shade);
+        globeDotsRef.current!.setColorAt(i, tmp);
+      });
+      if (globeDotsRef.current.instanceColor) globeDotsRef.current.instanceColor.needsUpdate = true;
+    }
+  }, [shardSeeds, footSeeds, burstSeeds, globeDots]);
 
-  // Apply deterministic instance matrices inside useLayoutEffect so BOTH video renders
-  // and single-frame `remotion still --frame=120/234` place every particle accurately.
+  const showBeat2Shards = frame >= 100 && frame < 152;
+  const showFootSparks = frame >= 122 && frame < 149 && Boolean(rocketFeetWorldPos);
+  const showBurst = frame >= 216 && frame < 238;
+  const showGlobe = frame >= 224;
+
+  // Compute deterministic matrices every render.
   useLayoutEffect(() => {
-    if (confettiRef.current && showConfetti) {
-      const localF = frame - (HOOK_BEATS.beat2Start + 6);
-      for (let i = 0; i < CONFETTI_COUNT; i++) {
-        const s = confettiSeeds[i];
-        const t = (localF - s.delay) / 36;
-        if (t <= 0 || t >= 1.3) {
-          dummy.position.set(0, -100, 0);
-          dummy.scale.set(0.0001, 0.0001, 0.0001);
-        } else {
-          const p = easeOutCubic(Math.min(1, t));
-          const px = s.startX + s.dirX * p;
-          const py = s.startY + s.dirY * p - 0.55 * t * t;
-          const pz = s.startZ + s.dirZ * t;
-          const fadeScale = t > 1.0 ? Math.max(0, 1 - (t - 1.0) / 0.3) : Math.min(1, t * 5);
-          dummy.position.set(px, py, pz);
-          dummy.rotation.set(s.spinX * t, s.spinY * t, s.spinZ * t);
-          dummy.scale.set(s.wid * fadeScale, s.len * fadeScale, 0.015 * fadeScale);
-        }
+    if (shardRef.current && showBeat2Shards) {
+      const localF = frame - 100;
+      const env = clamp01(localF / 8) * clamp01((152 - frame) / 8);
+      for (let i = 0; i < SHARD_COUNT; i++) {
+        const s = shardSeeds[i];
+        const cycle = ((localF * 0.055 + s.delay * 0.08) % 1 + 1) % 1;
+        const px = s.x + s.speedX * cycle;
+        const py = s.y - 1.4 + s.speedY * cycle;
+        const pz = s.z;
+        dummy.position.set(px, py, pz);
+        dummy.rotation.set(0, 0, -0.32); // crisp slanted streaks
+        dummy.scale.set(s.thick * env, s.len * env, s.thick * env);
         dummy.updateMatrix();
-        confettiRef.current.setMatrixAt(i, dummy.matrix);
+        shardRef.current.setMatrixAt(i, dummy.matrix);
       }
-      confettiRef.current.instanceMatrix.needsUpdate = true;
+      shardRef.current.instanceMatrix.needsUpdate = true;
+    }
+
+    if (footSparkRef.current && showFootSparks && rocketFeetWorldPos) {
+      const [fx, fy, fz] = rocketFeetWorldPos;
+      const localF = frame - 122;
+      for (let i = 0; i < FOOT_SPARK_COUNT; i++) {
+        const s = footSeeds[i];
+        const t = ((localF * 0.14 + s.phase) % 1 + 1) % 1;
+        const px = fx + s.offsetX + s.spreadX * t;
+        const py = fy - s.speedY * t * 0.85;
+        const pz = fz + s.spreadZ * t;
+        const fade = (1 - t) * 1.1;
+        dummy.position.set(px, py, pz);
+        dummy.rotation.set(0, 0, s.spreadX * 0.45);
+        dummy.scale.set(s.size * fade, s.size * 2.4 * fade, s.size * fade);
+        dummy.updateMatrix();
+        footSparkRef.current.setMatrixAt(i, dummy.matrix);
+      }
+      footSparkRef.current.instanceMatrix.needsUpdate = true;
     }
 
     if (burstRef.current && showBurst) {
-      const localF = Math.max(0, frame - HOOK_BEATS.beat4Start);
-      const totalLen = HOOK_BEATS.beat4End - HOOK_BEATS.beat4Start; // 15 frames (7.5s -> 8.0s)
-      // End cleanly MID-GATHER (~0.68 convergence at frame 240) so Scene 2 picks up seamlessly.
-      const progress = clamp01(localF / totalLen);
-      const burstAmt = easeOutCubic(clamp01(localF / 6));
-      const gatherAmt = easeInOutCubic(clamp01((localF - 2) / 17.5));
-      const sphereSpin = progress * 1.35 + 0.25;
-      const cosR = Math.cos(sphereSpin);
-      const sinR = Math.sin(sphereSpin);
+      const originY = -0.92;
+      const floorY = -1.34;
+      const burstT = easeOutCubic(clamp01((frame - 216) / 7));
+      const snapT = easeInOutCubic(clamp01((frame - 223) / 11));
+      const fadeOut = clamp01((238 - frame) / 5);
 
-      for (let i = 0; i < BURST_PARTICLE_COUNT; i++) {
+      for (let i = 0; i < BURST_SHARD_COUNT; i++) {
         const s = burstSeeds[i];
+        const minRad = 0.56; // keep squashed hero penguin's > < eyes razor clear!
+        const bx = s.dirX * (minRad + burstT * s.speed * 1.22);
+        let by =
+          originY +
+          s.dirY * (minRad * 0.55 + burstT * s.speed * 1.15) -
+          burstT * burstT * (s.poolBias > 0 ? 0.92 : 0.22);
+        const bz = s.dirZ * (minRad * 0.65 + burstT * s.speed * 1.05);
+        // Keep central face corridor open on front side.
+        if (bz > 0.1 && Math.hypot(bx, by - originY) < 0.55) {
+          by += by >= originY ? 0.55 : -0.45;
+        }
+        // Pool thickly along ground plane beneath squashed penguin feet!
+        if (s.poolBias > 0 && by < floorY) {
+          by = floorY + (i % 7) * 0.012;
+        }
 
-        const bx = s.originX + s.burstDirX * burstAmt * s.burstSpeed * 0.95;
-        const by = s.originY + s.burstDirY * burstAmt * s.burstSpeed * 0.95;
-        const bz = s.originZ + s.burstDirZ * burstAmt * s.burstSpeed * 0.85;
+        const x = lerp(bx, s.globeX, snapT);
+        const y = lerp(by, s.globeY, snapT);
+        const z = lerp(bz, s.globeZ, snapT);
+        const sc = s.size * (0.65 + 0.5 * burstT) * (snapT > 0.7 ? fadeOut : 1);
 
-        const sx = s.sphereX * cosR - s.sphereZ * sinR;
-        const sz = s.sphereX * sinR + s.sphereZ * cosR;
-        const sy = s.sphereY;
-
-        const swirlEnv = Math.sin(clamp01(gatherAmt) * Math.PI);
-        const swirlAng = s.swirlPhase + progress * 4.5;
-        const swirlRad = 0.55 * swirlEnv;
-
-        const x = lerp(bx, sx, gatherAmt) + Math.cos(swirlAng) * swirlRad;
-        const y = lerp(by, sy, gatherAmt) + s.swirlAxis * swirlEnv;
-        const z = lerp(bz, sz, gatherAmt) + Math.sin(swirlAng) * swirlRad;
-
-        const scl = s.size * (0.45 + 0.85 * clamp01(localF / 3));
         dummy.position.set(x, y, z);
-        dummy.rotation.set(
-          s.spinRate * progress,
-          s.spinRate * 0.7 * progress + s.swirlPhase,
-          s.spinRate * 0.4 * progress,
-        );
-        dummy.scale.set(scl, scl * s.elong, scl * 0.65);
+        dummy.rotation.set(s.spinRate * burstT, s.spinRate * 0.6 * burstT, s.dirX * 0.5);
+        dummy.scale.set(sc * 0.72, sc * lerp(s.elong, 1.0, snapT), sc * 0.72);
         dummy.updateMatrix();
         burstRef.current.setMatrixAt(i, dummy.matrix);
       }
       burstRef.current.instanceMatrix.needsUpdate = true;
     }
-  }, [frame, showConfetti, showBurst, confettiSeeds, burstSeeds, dummy]);
 
-  // Subtle amber core energy sphere emerging as particles gather in Beat 4.
-  const coreProgress = showBurst
-    ? clamp01((frame - HOOK_BEATS.beat4Start) / (HOOK_BEATS.beat4End - HOOK_BEATS.beat4Start))
-    : 0;
+    if (globeDotsRef.current && showGlobe) {
+      for (let i = 0; i < globeDots.length; i++) {
+        const p = globeDots[i];
+        dummy.position.set(p[0], p[1], p[2]);
+        dummy.rotation.set(0, 0, 0);
+        const ds = 0.016;
+        dummy.scale.set(ds, ds, ds);
+        dummy.updateMatrix();
+        globeDotsRef.current.setMatrixAt(i, dummy.matrix);
+      }
+      globeDotsRef.current.instanceMatrix.needsUpdate = true;
+    }
+  }, [
+    frame,
+    showBeat2Shards,
+    showFootSparks,
+    showBurst,
+    showGlobe,
+    rocketFeetWorldPos,
+    shardSeeds,
+    footSeeds,
+    burstSeeds,
+    globeDots,
+    dummy,
+  ]);
+
+  // Beat 4 globe grow-in & gentle spin.
+  const globeScale = showGlobe ? easeOutCubic(clamp01((frame - 224) / 10)) : 0;
+  const globeSpinY = (frame - 224) * 0.028;
+  const carouselAngle = getCarouselAngle(frame);
 
   return (
     <group>
-      {/* Beat 2 Confetti & Streak Strips */}
+      {/* Beat 2 perimeter slanted cyan/white spark shards */}
       <instancedMesh
-        ref={confettiRef}
-        args={[undefined, undefined, CONFETTI_COUNT]}
-        visible={showConfetti}
+        ref={shardRef}
+        args={[undefined, undefined, SHARD_COUNT]}
+        visible={showBeat2Shards}
         frustumCulled={false}
       >
         <boxGeometry args={[1, 1, 1]} />
         <meshStandardMaterial
           roughness={0.35}
-          metalness={0.45}
-          emissive="#1A2638"
-          emissiveIntensity={0.45}
+          metalness={0.2}
+          emissive="#38BDF8"
+          emissiveIntensity={0.65}
         />
       </instancedMesh>
 
-      {/* Beat 4 Burst-to-Sphere 1,600 Metallic & Amber Particles */}
+      {/* Beat 2 crisp tiny downward sparks beneath hero penguin's feet */}
       <instancedMesh
-        ref={burstRef}
-        args={[undefined, undefined, BURST_PARTICLE_COUNT]}
-        visible={showBurst}
+        ref={footSparkRef}
+        args={[undefined, undefined, FOOT_SPARK_COUNT]}
+        visible={showFootSparks}
         frustumCulled={false}
       >
         <boxGeometry args={[1, 1, 1]} />
         <meshStandardMaterial
-          roughness={0.28}
-          metalness={0.78}
+          roughness={0.25}
+          metalness={0.15}
+          emissive="#38BDF8"
+          emissiveIntensity={1.1}
         />
       </instancedMesh>
 
-      {/* Subtle amber core glow inside the gathering particle sphere */}
-      {showBurst && coreProgress > 0.05 && (
-        <mesh position={[0, 0.05, 0]} scale={[coreProgress * 0.58, coreProgress * 0.58, coreProgress * 0.58]}>
-          <sphereGeometry args={[1, 20, 14]} />
-          <meshBasicMaterial
-            color={HOOK_COLORS.amber}
-            transparent
-            opacity={0.18 + coreProgress * 0.28}
-            depthWrite={false}
-          />
-        </mesh>
+      {/* Beat 4a ~1,100 tiny crisp micro-shards (scale 0.02–0.05) erupting radially & pooling */}
+      <instancedMesh
+        ref={burstRef}
+        args={[undefined, undefined, BURST_SHARD_COUNT]}
+        visible={showBurst}
+        frustumCulled={false}
+      >
+        <boxGeometry args={[1, 1, 1]} />
+        <meshStandardMaterial roughness={0.32} metalness={0.65} />
+      </instancedMesh>
+
+      {/* Beat 4b Dotted Matte Dark-Graphite 3D Globe + 6-Tile Equator Carousel */}
+      {showGlobe && (
+        <group position={[0, GLOBE_CENTER_Y, 0]} scale={[globeScale, globeScale, globeScale]}>
+          {/* Rotating inner dark-graphite core sphere (occludes back dots cleanly) + surface dots */}
+          <group rotation={[0.14, globeSpinY, 0]}>
+            <mesh>
+              <sphereGeometry args={[GLOBE_CORE_RADIUS, 36, 28]} />
+              <meshStandardMaterial
+                color={HOOK_COLORS.globeDark}
+                roughness={0.82}
+                metalness={0.12}
+              />
+            </mesh>
+            <instancedMesh
+              ref={globeDotsRef}
+              args={[undefined, undefined, globeDots.length]}
+              frustumCulled={false}
+            >
+              <boxGeometry args={[1, 1, 1]} />
+              <meshStandardMaterial
+                color="#CFD6E0"
+                emissive="#94A3B8"
+                emissiveIntensity={0.28}
+                roughness={0.45}
+                metalness={0.4}
+              />
+            </instancedMesh>
+          </group>
+
+          {/* 6 glossy bevel-rounded 3D square tiles orbiting the equator */}
+          <group>
+            {TOOL_TILES.map((spec, idx) => {
+              const theta = carouselAngle + (idx / TOOL_TILES.length) * Math.PI * 2;
+              const normTheta = Math.atan2(Math.sin(theta), Math.cos(theta));
+              const tx = Math.sin(theta) * CAROUSEL_RADIUS;
+              const tz = Math.cos(theta) * CAROUSEL_RADIUS;
+              const ty = spec.isMystery ? -0.02 : Math.sin(theta * 2 + frame * 0.04) * 0.04;
+              // Keep front & flanking side tiles oriented warmly toward the camera (never showing back face!).
+              const rotY = normTheta * 0.62;
+              return (
+                <group key={spec.id} position={[tx, ty, tz]} rotation={[0, rotY, 0]}>
+                  <mesh geometry={tileGeo}>
+                    <meshStandardMaterial
+                      color={spec.isMystery ? '#14151B' : spec.bgB}
+                      roughness={spec.isMystery ? 0.68 : 0.28}
+                      metalness={spec.isMystery ? 0.15 : 0.18}
+                    />
+                  </mesh>
+                  {/* Crisp tile face offset safely proud of bevel front (zero Z-fighting) */}
+                  <mesh geometry={tileFaceGeo} position={[0, 0, 0.092]}>
+                    <meshStandardMaterial
+                      color="#000000"
+                      emissive="#FFFFFF"
+                      emissiveMap={tileTextures[idx]}
+                      emissiveIntensity={spec.isMystery ? 1.0 : 0.96}
+                      roughness={1}
+                      metalness={0}
+                      side={THREE.FrontSide}
+                    />
+                  </mesh>
+                </group>
+              );
+            })}
+          </group>
+        </group>
       )}
     </group>
   );

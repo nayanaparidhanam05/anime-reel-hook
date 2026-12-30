@@ -1,56 +1,116 @@
 {
   "fps": 30,
-  "durationSec": 8.0,
-  "durationInFrames": 240,
-  "note": "Estimated Hinglish timings for silent Hook preview. Swap start/end values with real audio timestamps later.",
+  "durationSec": 9.5,
+  "durationInFrames": 285,
+  "note": "Estimated 9.5s Hinglish chunk timings (ready to swap once VO is recorded).",
   "segments": [
     {
-      "id": "beat1-anime-boom",
+      "id": "b1-c1",
       "start": 0.0,
-      "end": 3.0,
+      "end": 0.8667,
       "words": [
-        { "text": "Sab", "start": 0.08, "end": 0.36 },
-        { "text": "log", "start": 0.36, "end": 0.64 },
-        { "text": "AI", "start": 0.64, "end": 0.96 },
-        { "text": "se", "start": 0.96, "end": 1.18 },
-        { "text": "anime", "start": 1.18, "end": 1.72, "anchor": true },
-        { "text": "bana", "start": 1.72, "end": 2.08 },
-        { "text": "rahe", "start": 2.08, "end": 2.40 },
-        { "text": "hain,", "start": 2.40, "end": 2.86 }
+        { "text": "Sab", "start": 0.0, "end": 0.43 },
+        { "text": "log", "start": 0.43, "end": 0.8667 }
       ]
     },
     {
-      "id": "beat2-millions-views",
-      "start": 3.0,
-      "end": 5.5,
+      "id": "b1-c2",
+      "start": 0.8667,
+      "end": 1.9667,
       "words": [
-        { "text": "aur", "start": 3.06, "end": 3.34 },
-        { "text": "millions", "start": 3.34, "end": 3.96, "anchor": true },
-        { "text": "views", "start": 3.96, "end": 4.38 },
-        { "text": "la", "start": 4.38, "end": 4.62 },
-        { "text": "rahe", "start": 4.62, "end": 4.94 },
-        { "text": "hain,", "start": 4.94, "end": 5.36 }
+        { "text": "AI", "start": 0.8667, "end": 1.18 },
+        { "text": "se", "start": 1.18, "end": 1.44 },
+        { "text": "anime", "start": 1.44, "end": 1.9667, "anchor": true }
       ]
     },
     {
-      "id": "beat3-no-method",
-      "start": 5.5,
-      "end": 7.5,
+      "id": "b1-c3",
+      "start": 1.9667,
+      "end": 2.8,
       "words": [
-        { "text": "par", "start": 5.56, "end": 5.82 },
-        { "text": "koi", "start": 5.82, "end": 6.08 },
-        { "text": "sahi tareeka", "start": 6.08, "end": 6.72, "anchor": true },
-        { "text": "nahi", "start": 6.72, "end": 7.02 },
-        { "text": "batata.", "start": 7.02, "end": 7.42 }
+        { "text": "bana", "start": 1.9667, "end": 2.25 },
+        { "text": "rahe", "start": 2.25, "end": 2.52 },
+        { "text": "hain,", "start": 2.52, "end": 2.8 }
       ]
     },
     {
-      "id": "beat4-burst-toh-dekho",
-      "start": 7.5,
-      "end": 8.0,
+      "id": "b2-c1",
+      "start": 2.8,
+      "end": 3.9667,
       "words": [
-        { "text": "Toh", "start": 7.52, "end": 7.72 },
-        { "text": "dekho...", "start": 7.72, "end": 7.98, "anchor": true }
+        { "text": "aur", "start": 2.8, "end": 3.22 },
+        { "text": "millions", "start": 3.22, "end": 3.9667, "anchor": true }
+      ]
+    },
+    {
+      "id": "b2-c2",
+      "start": 3.9667,
+      "end": 5.1,
+      "words": [
+        { "text": "views", "start": 3.9667, "end": 4.36 },
+        { "text": "la", "start": 4.36, "end": 4.66 },
+        { "text": "rahe,", "start": 4.66, "end": 5.1 }
+      ]
+    },
+    {
+      "id": "b3-c1",
+      "start": 5.1,
+      "end": 6.0667,
+      "words": [
+        { "text": "par", "start": 5.1, "end": 5.56 },
+        { "text": "koi", "start": 5.56, "end": 6.0667 }
+      ]
+    },
+    {
+      "id": "b3-c2",
+      "start": 6.0667,
+      "end": 6.5667,
+      "words": [
+        { "text": "sahi tareeka", "start": 6.0667, "end": 6.5667, "anchor": true }
+      ]
+    },
+    {
+      "id": "b3-c3",
+      "start": 6.5667,
+      "end": 7.0667,
+      "words": [
+        { "text": "nahi", "start": 6.5667, "end": 6.82 },
+        { "text": "batata.", "start": 6.82, "end": 7.0667 }
+      ]
+    },
+    {
+      "id": "b4-c1",
+      "start": 7.0667,
+      "end": 7.6667,
+      "words": [
+        { "text": "Toh", "start": 7.0667, "end": 7.36 },
+        { "text": "dekho", "start": 7.36, "end": 7.6667 }
+      ]
+    },
+    {
+      "id": "b4-c2",
+      "start": 7.6667,
+      "end": 8.5667,
+      "words": [
+        { "text": "sab kuch", "start": 7.6667, "end": 8.5667, "anchor": true }
+      ]
+    },
+    {
+      "id": "b4-c3",
+      "start": 8.5667,
+      "end": 9.0667,
+      "words": [
+        { "text": "aur", "start": 8.5667, "end": 8.76 },
+        { "text": "ek cheez", "start": 8.76, "end": 9.0667, "anchor": true }
+      ]
+    },
+    {
+      "id": "b4-c4",
+      "start": 9.0667,
+      "end": 9.5,
+      "words": [
+        { "text": "jo", "start": 9.0667, "end": 9.22 },
+        { "text": "nahi.", "start": 9.22, "end": 9.5, "anchor": true }
       ]
     }
   ]

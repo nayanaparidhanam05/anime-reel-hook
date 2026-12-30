@@ -39,9 +39,9 @@ const FigmaSelectionBox: React.FC<{
   children: React.ReactNode;
   progress: number;
 }> = ({children, progress}) => {
-  const scale = interpolate(progress, [0, 1], [0.82, 1.0]);
+  const scale = interpolate(progress, [0, 1], [0.88, 1.0]);
   const handleScale = interpolate(progress, [0, 1], [0, 1]);
-  const opacity = interpolate(progress, [0, 0.3], [0, 1], {
+  const opacity = interpolate(progress, [0, 0.25], [0, 1], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
@@ -62,11 +62,11 @@ const FigmaSelectionBox: React.FC<{
       style={{
         position: 'relative',
         display: 'inline-block',
-        padding: '2px 12px 4px',
+        padding: '2px 14px 5px',
         margin: '0 4px',
         border: `2px solid ${HOOK_COLORS.figmaBlue}`,
         borderRadius: 2,
-        backgroundColor: 'rgba(37, 99, 235, 0.14)',
+        backgroundColor: 'rgba(37, 99, 235, 0.16)',
         color: HOOK_COLORS.white,
         fontWeight: 800,
         lineHeight: 1.04,
@@ -89,11 +89,28 @@ interface CaptionProps {
 }
 
 /**
- * Single centered upper-third caption line at y=275, 62px bold Figtree.
- * Driven strictly by src/words.json and useCurrentFrame().
- * - Unspoken/earlier words: #6b6b6b
- * - Active word: #FFFFFF bold
- * - Anchor words: crisp 2px solid #2563EB Figma selection box + four 8x8px white corners (#FFFFFF text).
+ * Top-to-transparent dark vignette gradient behind brand pill & caption (y=0..460px)
+ * so 3D cards and mascot never fight caption legibility.
+ */
+export const TopVignette: React.FC = () => (
+  <div
+    style={{
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+      height: HOOK_SAFE_ZONE.vignetteHeight,
+      background:
+        'linear-gradient(to bottom, rgba(13, 13, 15, 0.94) 0%, rgba(13, 13, 15, 0.78) 46%, rgba(13, 13, 15, 0.36) 76%, rgba(13, 13, 15, 0) 100%)',
+      pointerEvents: 'none',
+      zIndex: 30,
+    }}
+  />
+);
+
+/**
+ * Strictly centered 1-3 word chunk caption at y=274.
+ * ZERO invisible trailing words reserving blank horizontal width.
  */
 export const Caption: React.FC<CaptionProps> = ({fontFamily}) => {
   const frame = useCurrentFrame();
@@ -103,73 +120,68 @@ export const Caption: React.FC<CaptionProps> = ({fontFamily}) => {
 
   const segStartFrame = Math.round(segment.start * fps);
   const segLocalFrame = frame - segStartFrame;
-  const lineSlideY = interpolate(segLocalFrame, [0, 6], [10, 0], {
+  const lineSlideY = interpolate(segLocalFrame, [0, 5], [10, 0], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+  const lineFade = interpolate(segLocalFrame, [0, 4], [0.2, 1], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
 
-  // Determine the currently active word index.
-  let activeIndex = 0;
-  for (let i = 0; i < segment.words.length; i++) {
-    if (nowSec >= segment.words[i].start) {
-      activeIndex = i;
-    }
-  }
-
-  // Fit long single-line sentences cleanly inside 1080px without wrapping.
-  const totalChars = segment.words.reduce((sum, w) => sum + w.text.length + (w.anchor ? 2 : 1), 0);
-  const fontSize = totalChars > 32 ? 54 : 62;
-  const gapPx = totalChars > 32 ? 10 : 14;
+  // Render ONLY words that have started (plus always word 0 so chunks enter centered cleanly).
+  const visibleWords = segment.words.filter((w, idx) => idx === 0 || nowSec >= w.start);
+  const activeIdx = visibleWords.length - 1;
 
   return (
     <div
       style={{
         position: 'absolute',
         top: HOOK_SAFE_ZONE.captionCenterY,
-        left: HOOK_SAFE_ZONE.captionSideMargin,
-        right: HOOK_SAFE_ZONE.captionSideMargin,
+        left: 0,
+        right: 0,
         display: 'flex',
         justifyContent: 'center',
         alignItems: 'center',
+        textAlign: 'center',
         transform: `translateY(calc(-50% + ${lineSlideY.toFixed(2)}px))`,
+        opacity: lineFade,
         pointerEvents: 'none',
-        zIndex: 40,
+        zIndex: 42,
+        paddingLeft: HOOK_SAFE_ZONE.captionSideMargin,
+        paddingRight: HOOK_SAFE_ZONE.captionSideMargin,
       }}
     >
       <div
         style={{
           fontFamily,
-          fontSize,
+          fontSize: 66,
           lineHeight: 1.08,
           letterSpacing: '-0.025em',
           whiteSpace: 'nowrap',
           display: 'inline-flex',
           alignItems: 'center',
           justifyContent: 'center',
-          gap: gapPx,
+          gap: 16,
+          textShadow: '0 6px 24px rgba(0, 0, 0, 0.55)',
         }}
       >
-        {segment.words.map((word, idx) => {
+        {visibleWords.map((word, idx) => {
           const wordStartFrame = Math.round(word.start * fps);
-          const hasStarted = nowSec >= word.start;
-          const isActive = idx === activeIndex && hasStarted;
+          const isActive = idx === activeIdx;
           const isAnchor = Boolean(word.anchor);
 
-          const popIn = interpolate(frame - wordStartFrame, [0, 5], [0, 1], {
+          const popIn = interpolate(frame - wordStartFrame, [0, 4], [0, 1], {
             extrapolateLeft: 'clamp',
             extrapolateRight: 'clamp',
           });
-
-          // Word-by-word reveal: unspoken words stay dimmed/subtle after reveal starts,
-          // hidden before their cue so words pop cleanly onto the line one by one.
-          const opacity = !hasStarted && idx > 0 ? 0 : Math.max(0.5, popIn);
-          const yOffset = isActive ? (1 - popIn) * 8 : 0;
+          const yOffset = isActive ? (1 - popIn) * 6 : 0;
 
           if (isAnchor) {
             const boxProgress = spring({
               frame: Math.max(0, frame - wordStartFrame),
               fps,
-              config: {damping: 12, stiffness: 280, mass: 0.9},
+              config: {damping: 13, stiffness: 280, mass: 0.85},
             });
             return (
               <span
@@ -177,11 +189,10 @@ export const Caption: React.FC<CaptionProps> = ({fontFamily}) => {
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
-                  opacity: hasStarted ? 1 : 0,
                   transform: `translateY(${yOffset.toFixed(2)}px)`,
                 }}
               >
-                <FigmaSelectionBox progress={hasStarted ? boxProgress : 0}>
+                <FigmaSelectionBox progress={boxProgress}>
                   {word.text}
                 </FigmaSelectionBox>
               </span>
@@ -193,9 +204,9 @@ export const Caption: React.FC<CaptionProps> = ({fontFamily}) => {
               key={`${segment.id}-${idx}`}
               style={{
                 display: 'inline-block',
-                fontWeight: 700,
+                fontWeight: isActive ? 800 : 700,
                 color: isActive ? HOOK_COLORS.white : HOOK_COLORS.mutedWord,
-                opacity,
+                opacity: isActive ? 1 : 0.82,
                 transform: `translateY(${yOffset.toFixed(2)}px)`,
               }}
             >
