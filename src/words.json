@@ -1,0 +1,57 @@
+{
+  "fps": 30,
+  "durationSec": 8.0,
+  "durationInFrames": 240,
+  "note": "Estimated Hinglish timings for silent Hook preview. Swap start/end values with real audio timestamps later.",
+  "segments": [
+    {
+      "id": "beat1-anime-boom",
+      "start": 0.0,
+      "end": 3.0,
+      "words": [
+        { "text": "Sab", "start": 0.08, "end": 0.36 },
+        { "text": "log", "start": 0.36, "end": 0.64 },
+        { "text": "AI", "start": 0.64, "end": 0.96 },
+        { "text": "se", "start": 0.96, "end": 1.18 },
+        { "text": "anime", "start": 1.18, "end": 1.72, "anchor": true },
+        { "text": "bana", "start": 1.72, "end": 2.08 },
+        { "text": "rahe", "start": 2.08, "end": 2.40 },
+        { "text": "hain,", "start": 2.40, "end": 2.86 }
+      ]
+    },
+    {
+      "id": "beat2-millions-views",
+      "start": 3.0,
+      "end": 5.5,
+      "words": [
+        { "text": "aur", "start": 3.06, "end": 3.34 },
+        { "text": "millions", "start": 3.34, "end": 3.96, "anchor": true },
+        { "text": "views", "start": 3.96, "end": 4.38 },
+        { "text": "la", "start": 4.38, "end": 4.62 },
+        { "text": "rahe", "start": 4.62, "end": 4.94 },
+        { "text": "hain,", "start": 4.94, "end": 5.36 }
+      ]
+    },
+    {
+      "id": "beat3-no-method",
+      "start": 5.5,
+      "end": 7.5,
+      "words": [
+        { "text": "par", "start": 5.56, "end": 5.82 },
+        { "text": "koi", "start": 5.82, "end": 6.08 },
+        { "text": "sahi tareeka", "start": 6.08, "end": 6.72, "anchor": true },
+        { "text": "nahi", "start": 6.72, "end": 7.02 },
+        { "text": "batata.", "start": 7.02, "end": 7.42 }
+      ]
+    },
+    {
+      "id": "beat4-burst-toh-dekho",
+      "start": 7.5,
+      "end": 8.0,
+      "words": [
+        { "text": "Toh", "start": 7.52, "end": 7.72 },
+        { "text": "dekho...", "start": 7.72, "end": 7.98, "anchor": true }
+      ]
+    }
+  ]
+}

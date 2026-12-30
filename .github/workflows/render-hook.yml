@@ -1,0 +1,55 @@
+name: Render Hook (3D)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  render-hook:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check TypeScript
+        run: npx tsc --noEmit
+
+      - name: Ensure Remotion headless browser
+        run: npx remotion browser ensure
+
+      - name: Create output directories
+        run: mkdir -p out/stills
+
+      - name: Render Hook MP4 (swangle, concurrency=2)
+        run: |
+          npx remotion render src/index.ts Hook out/hook.mp4 \
+            --gl=swangle \
+            --concurrency=2 \
+            --codec=h264 \
+            --pixel-format=yuv420p
+
+      - name: Render 4 review PNG stills (frames 30, 120, 195, 234)
+        run: |
+          npx remotion still src/index.ts Hook out/stills/hook-f030.png --frame=30 --gl=swangle --concurrency=2
+          npx remotion still src/index.ts Hook out/stills/hook-f120.png --frame=120 --gl=swangle --concurrency=2
+          npx remotion still src/index.ts Hook out/stills/hook-f195.png --frame=195 --gl=swangle --concurrency=2
+          npx remotion still src/index.ts Hook out/stills/hook-f234.png --frame=234 --gl=swangle --concurrency=2
+
+      - name: Upload MP4 and review stills
+        uses: actions/upload-artifact@v4
+        with:
+          name: hook-render-and-stills
+          path: |
+            out/hook.mp4
+            out/stills/*.png
+          retention-days: 14
